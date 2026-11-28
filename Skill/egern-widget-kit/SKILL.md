@@ -119,7 +119,7 @@ Egern 小组件运行在 iOS WidgetKit 受限沙盒内，动手写代码前先�
 ```text
 egern-widget-kit/
 ├── SKILL.md                     ← 总控指南（当前文件）
-├── README.md                    ← 中英双语开源说明
+├── README.md / README.en.md     ← 中 / 英文说明（顶部支持一键互切）
 ├── KIT_VERSION / CHANGELOG.md / LICENSE
 ├── references/
 │   ├── dsl-and-runtime.md       ← DSL 踩坑字典、崩溃黑名单、运行时真相、KV 与模块规范
