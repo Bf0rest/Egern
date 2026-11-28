@@ -12,19 +12,25 @@
 
 `egern-widget-kit` 是一套面向 **Egern iOS 小组件（主屏 4 档 + 锁屏 3 档）** 的通用开发技能与离线工具链，帮助开发者与 AI 助手一次性避开官方文档未写明的渲染崩溃、布局默认值陷阱与 iOS WidgetKit 刷新误区。
 
-核心包含三部分：
+核心包含两部分：
 
 1. **完整开发规范与踩坑知识库（`references/`）**
-   - **DSL 崩溃黑名单与运行时真相**（[dsl-and-runtime.md](references/dsl-and-runtime.md)）：`alignItems` / `resizeMode` 致命枚举、SVG `<pattern>`/`<mask>` 限制、pull + 快照模型、`refreshAfter` 预算语义、`ctx.storage` 共享表防孤儿规范、模块 `.yaml` 与 `env_schema` 写法。
+   - **DSL 崩溃黑名单与运行时真相**（[dsl-and-runtime.md](references/dsl-and-runtime.md)）：`alignItems` / `resizeMode` 致命枚举、SVG `<pattern>`/`<mask>` 限制、pull + 快照模型、`refreshAfter` 预算语义、`ctx.storage` 共享表防孤儿封装、模块 `.yaml` 与 `env_schema` 写法。
    - **画布尺寸与高度预算体系**（[layout-and-sizing.md](references/layout-and-sizing.md)）：Apple HIG 全屏宽原表、4pt 栅格、1.20× 实测行盒模型、高度余量公式、锁屏单色层次规范。
    - **出稿纪律与官方事实对账**（[draft-discipline.md](references/draft-discipline.md)、[official-facts.md](references/official-facts.md)、[support-matrix.md](references/support-matrix.md)）。
 2. **零依赖 Node.js 离线工具链（`scripts/kit/`）**
    - `inspect.mjs`：静态 + 动态体检（检查端点、环境变量、未提供 `ctx` 字段、非官方属性及真机高危/失效项）。
    - `draft.mjs`：将真实脚本生成的 DSL 树 1:1 渲染为可量尺寸的 HTML 稿页，自带**交互式读数浮层（坐标 / 宽高 / Δ 间距）**、**图层显隐面板（padding / 行盒 / spacer / 容器 / 图片）**与**多屏宽档切换**。
-   - `selfcheck.mjs`：一键校验渲染分支、HIG 基座、示例模板与工具包纯净度。
-3. **开箱即用模板（`examples/`）**
-   - [examples/starter/](examples/starter/)：完整 7 档 `widgetFamily` 分支骨架 + 失败降级 `--` + `ctx.storage` 剪枝封装 + 配套 `module.yaml` 与 `mock.json`。
-   - [examples/weather/](examples/weather/)：接入公开天气接口的最小示例。
+   - `selfcheck.mjs`：一键校验渲染分支、HIG 基座、夹具回归与工具包纯净度。
+
+## 版本选择（二选一安装）
+
+与同源纯规范版 **[egern-widget-spec](../egern-widget-spec/README.md)** 共享同一份开发知识库，**请勿同时安装两份**（触发词重叠会导致重复激活）：
+
+| Skill | 形态与依赖 | 适用场景 |
+|---|---|---|
+| **[egern-widget-spec](../egern-widget-spec/README.md)** | 纯 Markdown 规范，零脚本、零运行时依赖 | 无本地命令行能力的对话式 AI 助手，或只需规范参考、直接上真机调试 |
+| **`egern-widget-kit`（当前）** | 规范 + Node.js ≥ 18 离线 CLI 体检与 1:1 预览工具 | 具备本地终端执行能力的 Coding Agent，或需本地出稿量尺寸与防崩体检 |
 
 ## 快速开始
 
@@ -34,12 +40,12 @@
 # 1. 运行工具包自检
 node scripts/kit/selfcheck.mjs
 
-# 2. 对示例模板跑动态体检
-node scripts/kit/inspect.mjs examples/starter/widget.js --run --family systemMedium --mock examples/starter/mock.json
+# 2. 对你的小组件跑静态 + 动态体检
+node scripts/kit/inspect.mjs path/to/widget.js --run --family systemMedium --mock path/to/mock.json
 
 # 3. 输出 1:1 可量尺寸的 HTML 预览稿（主屏中号 / 锁屏矩形）
-node scripts/kit/draft.mjs examples/starter/widget.js --family systemMedium --mock examples/starter/mock.json --out starter-md.html
-node scripts/kit/draft.mjs examples/starter/widget.js --family accessoryRectangular --mock examples/starter/mock.json --out starter-rect.html
+node scripts/kit/draft.mjs path/to/widget.js --family systemMedium --mock path/to/mock.json --out draft-md.html
+node scripts/kit/draft.mjs path/to/widget.js --family accessoryRectangular --mock path/to/mock.json --out draft-rect.html
 ```
 
 用浏览器打开生成的 `.html` 文件：悬停查看元素尺寸，点击钉住基准元素再悬停其他元素即可读取精确 `Δ` 间距，右上角可切换 `padding` / `文字行盒` / `spacer` / `容器框` / `图片框` 图层。

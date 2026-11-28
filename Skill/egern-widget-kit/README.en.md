@@ -12,19 +12,25 @@
 
 `egern-widget-kit` is an end-to-end development knowledge base and offline CLI toolchain for building **Egern iOS Widgets** across all 7 official families (`systemSmall`, `systemMedium`, `systemLarge`, `systemExtraLarge`, `accessoryCircular`, `accessoryRectangular`, `accessoryInline`). It helps both developers and AI agents avoid undocumented render crashes, layout default traps, and iOS WidgetKit refresh misconceptions.
 
-It consists of three parts:
+It consists of two parts:
 
 1. **Verified Knowledge Base (`references/`)**
-   - **DSL Crash Blacklist & Runtime Truths** ([dsl-and-runtime.md](references/dsl-and-runtime.md)): Fatal enum values (`alignItems: 'baseline'`, `resizeMode: 'fill'`), SVG `<pattern>`/`<mask>` limitations, WidgetKit pull-snapshot refresh budgets, `ctx.storage` global KV hygiene, and `.yaml` module / `env_schema` rules.
+   - **DSL Crash Blacklist & Runtime Truths** ([dsl-and-runtime.md](references/dsl-and-runtime.md)): Fatal enum values (`alignItems: 'baseline'`, `resizeMode: 'fill'`), SVG `<pattern>`/`<mask>` limitations, WidgetKit pull-snapshot refresh budgets, `ctx.storage` global KV pruning snippet, and `.yaml` module / `env_schema` rules.
    - **Canvas Dimensions & Height Budgeting** ([layout-and-sizing.md](references/layout-and-sizing.md)): Apple HIG per-screen canvas dimensions (no arbitrary proportional scaling), 4pt grid, verified `1.20×` line-box model, height budget formulas, and Lock Screen monochrome hierarchy rules.
    - **Drafting Discipline & Official Fact Index** ([draft-discipline.md](references/draft-discipline.md), [official-facts.md](references/official-facts.md), [support-matrix.md](references/support-matrix.md)).
 2. **Zero-Dependency Node.js CLI (`scripts/kit/`)**
    - `inspect.mjs`: Static & dynamic linter detecting endpoints, env keys, unknown `ctx` fields, unsupported props, and real-device pitfalls.
    - `draft.mjs`: Renders your widget script's actual DSL output into a 1:1 interactive HTML preview with hover/pin coordinate & delta measurement overlay, toggleable debug layers (`padding`, text line boxes, `spacer`, containers, images), and an Apple HIG screen-width switcher.
-   - `selfcheck.mjs`: End-to-end verification suite covering renderer defaults, HIG baselines, starter templates, and hygiene checks.
-3. **Ready-to-Use Templates (`examples/`)**
-   - [examples/starter/](examples/starter/): Production-ready 7-family widget template with `panel` dual-contract support, `ctx.storage` TTL pruning, `--` fallback handling, `module.yaml`, and `mock.json`.
-   - [examples/weather/](examples/weather/): Minimal public-API weather widget example.
+   - `selfcheck.mjs`: End-to-end verification suite covering renderer defaults, HIG baselines, internal test fixtures, and hygiene checks.
+
+## Choosing Between `egern-widget-spec` and `egern-widget-kit`
+
+Both Skills share the same core specification source. **Install only one** — installing both may cause overlapping trigger activation:
+
+| Skill | Footprint & Requirements | Best For |
+|---|---|---|
+| **[egern-widget-spec](../egern-widget-spec/README.en.md)** | Pure Markdown specification, zero scripts or runtime dependencies | Chat-based AI assistants without local shell access, or workflows testing directly on a real iOS device |
+| **`egern-widget-kit` (this package)** | Full spec + zero-dependency Node.js ≥ 18 CLI for linting & 1:1 HTML drafting | Coding agents with local terminal access, or workflows needing offline DSL checks and visual measurement |
 
 ## Quick Start
 
@@ -34,19 +40,19 @@ Requires **Node.js ≥ 18** (uses built-in `node:` modules only; zero external d
 # 1. Run toolkit self-check
 node scripts/kit/selfcheck.mjs
 
-# 2. Run static + dynamic inspection on the starter template
-node scripts/kit/inspect.mjs examples/starter/widget.js --run --family systemMedium --mock examples/starter/mock.json
+# 2. Run static + dynamic inspection on your widget script
+node scripts/kit/inspect.mjs path/to/widget.js --run --family systemMedium --mock path/to/mock.json
 
 # 3. Generate 1:1 interactive HTML drafts (Home Screen Medium & Lock Screen Rectangular)
-node scripts/kit/draft.mjs examples/starter/widget.js --family systemMedium --mock examples/starter/mock.json --out starter-md.html
-node scripts/kit/draft.mjs examples/starter/widget.js --family accessoryRectangular --mock examples/starter/mock.json --out starter-rect.html
+node scripts/kit/draft.mjs path/to/widget.js --family systemMedium --mock path/to/mock.json --out draft-md.html
+node scripts/kit/draft.mjs path/to/widget.js --family accessoryRectangular --mock path/to/mock.json --out draft-rect.html
 ```
 
 Open the generated `.html` file in any browser: hover to inspect element coordinates and sizes (`px = pt`), click to pin a reference node and hover another to read exact `Δ` deltas, and use the top-right layer panel to toggle `padding`, text line boxes, `spacer`, container boxes, and image bounds.
 
 ## Install as an AI Skill
 
-Copy the entire `egern-widget-kit/` directory (preserving `SKILL.md`, `references/`, `scripts/kit/`, and `examples/`) into your agent's skill directory and restart the session:
+Copy the entire `egern-widget-kit/` directory (preserving `SKILL.md`, `references/`, and `scripts/kit/`) into your agent's skill directory and restart the session:
 
 - **Antigravity**: `~/.gemini/antigravity/skills/egern-widget-kit/` (or workspace `.agents/skills/egern-widget-kit/`)
 - **Claude Code**: `~/.claude/skills/egern-widget-kit/`

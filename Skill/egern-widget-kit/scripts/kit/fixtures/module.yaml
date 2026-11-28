@@ -1,5 +1,5 @@
 name: Service Status Widget
-description: 通用 7 档 Egern 小组件模块模板（含深浅配色、透明样式与 env_schema 表单）。
+description: 示例模块声明（含深浅配色、透明样式与 env_schema 表单）。
 
 env_schema:
   TITLE:

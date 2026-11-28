@@ -1,11 +1,11 @@
-// ENV 参数说明（模块 env_schema 的 default_value 仅作 UI 占位，脚本内必须自行兜底）
+// ENV 参数说明
 // TITLE    : 卡片标题（默认 Service Status）
-// ENDPOINT : 状态 JSON 接口地址（默认 https://status.example.com/api/summary.json）
+// ENDPOINT : 状态 JSON 接口地址
 // THEME    : 深色 / 浅色（默认 深色）
 // STYLE    : 默认 / 透明（透明模式不绘制背景渐变）
 // REFRESH  : 下次建议刷新分钟数（0 = 不设，最小生效下界 5）
 
-const KV_KEY = 'starter_status';
+const KV_KEY = 'fixture_status';
 const KV_VER = 1;
 const KV_TTL = 24 * 3600 * 1000;
 const KV_MAX = 24;
@@ -297,7 +297,7 @@ export default async function (ctx) {
 
   const isXl = fam === 'systemExtraLarge';
   const chartW = isXl ? 688 : 324;
-  const chartH = isXl ? 96 : 96;
+  const chartH = 96;
   const heroSize = isXl ? 36 : 32;
 
   return Object.assign({

@@ -135,15 +135,80 @@ Egern 的 `ctx.storage` 只有 `get` / `set` / `getJSON` / `setJSON` / `delete` 
 4. **条目带 `ts` + 读时剪枝**：常量定义 TTL，每次读取时剔除过期条目并写回；若 `m` 已空则直接 `ctx.storage.delete(key)`。
 5. **容量封顶**：对 `m` 或时序数组设上限（如最多保留最近 32 条），防止单键无界增长。
 
-可复用封装示例见 `examples/starter/widget.js`。
+可复用剪枝封装写法：
+
+```js
+const KV_KEY = 'mywidget_cache';
+const KV_VER = 1;
+const KV_TTL = 24 * 3600 * 1000;
+const KV_MAX = 24;
+
+function kvLoad(storage) {
+  try {
+    const raw = storage.getJSON(KV_KEY);
+    if (!raw || raw.v !== KV_VER || !raw.m || typeof raw.m !== 'object') return { v: KV_VER, m: {} };
+    const now = Date.now();
+    const clean = {};
+    let dirty = false;
+    for (const [k, item] of Object.entries(raw.m)) {
+      if (item && Number.isFinite(item.ts) && now - item.ts <= KV_TTL) clean[k] = item;
+      else dirty = true;
+    }
+    if (!Object.keys(clean).length) {
+      if (dirty) storage.delete(KV_KEY);
+      return { v: KV_VER, m: {} };
+    }
+    if (dirty) storage.setJSON(KV_KEY, { v: KV_VER, m: clean });
+    return { v: KV_VER, m: clean };
+  } catch {
+    return { v: KV_VER, m: {} };
+  }
+}
+
+function kvPut(storage, id, data) {
+  try {
+    const doc = kvLoad(storage);
+    doc.m[id] = { data, ts: Date.now() };
+    const entries = Object.entries(doc.m).sort((a, b) => b[1].ts - a[1].ts).slice(0, KV_MAX);
+    storage.setJSON(KV_KEY, { v: KV_VER, m: Object.fromEntries(entries) });
+  } catch {}
+}
+```
 
 ---
 
 ## 8. 模块 YAML 与 `env_schema` 打包规范
 
-对外分发小组件时，推荐使用 **Egern 模块（`.yaml`）** 同时打包脚本、组件声明与可视化配置表单（模板见 `examples/starter/module.yaml`）：
+对外分发小组件时，推荐使用 **Egern 模块（`.yaml`）** 同时打包脚本、组件声明与可视化配置表单：
 
 - **结构**：顶层可含 `name`、`description`、`env_schema`、`scriptings`（数组，含 `generic` 或 `schedule`）与 `widgets`（数组）。
 - **`default_value` 只是 UI 占位符**：`env_schema` 中设置的 `default_value` 仅在界面输入框展示提示；如果用户未显式填写保存，该键**不会**出现在 `ctx.env` 中。脚本内必须自行读取并兜底默认值。
 - **模块级 `env` 共享**：通过模块安装的同名组件实例共享同一份模块 `env` 配置；同一条 `widgets[]` 声明允许用户在桌面添加多个实例，**不要预先声明大量空槽位**（模块声明过的 widget 条目在画廊里无法单独删除，只能卸载重装模块）。
 - **DNS 覆写注意**：模块支持 `real_ip_domains` 与 `dns.hosts`（与用户主配置深度合并），但 `dns.hosts` 对全设备对应域名生效，非必要不写硬编码 IP。
+
+最小模块 YAML 结构参考：
+
+```yaml
+name: My Widget
+description: Egern 小组件模块说明。
+
+env_schema:
+  TITLE:
+    name: 卡片标题
+    description: 显示在组件顶部的标题文案。
+    default_value: My Widget
+  THEME:
+    name: 主题配色
+    options: ["深色（默认）", "浅色"]
+
+scriptings:
+- generic:
+    name: MyWidgetScript
+    script_url: https://example.com/widgets/my-widget.js
+    timeout: 15
+    update_interval: 86400
+
+widgets:
+- name: My Widget
+  script_name: MyWidgetScript
+```

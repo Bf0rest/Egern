@@ -48,8 +48,8 @@ ok('每条值都有来源、无 assumed', bc.problems.length === 0, bc.problems.
 if (bc.deltas.length) note('台账里有"实测 vs 官方"的已知偏差（按设计只作校验）', bc.deltas.join('; '));
 else console.log('  PASS  实测与官方无超差');
 
-console.log('\n③ 接入 / 体检 / 出稿（examples/weather）');
-const example = fileURLToPath(new URL('../../examples/weather/weather.js', import.meta.url));
+console.log('\n③ 接入 / 体检 / 出稿（scripts/kit/fixtures）');
+const example = fileURLToPath(new URL('./fixtures/widget.js', import.meta.url));
 const { fn, code } = await load(example);
 const stat = staticReport(code);
 ok('load 拿到 export default 函数', typeof fn === 'function');
@@ -129,10 +129,10 @@ ok('--screen 拼错 → exit 2', rcOf([example, '--family', 'systemMedium', '--s
 ok('官方表里没有锁屏组件的屏宽档（320）出锁屏稿 → exit 2',
   rcOf([example, '--family', 'accessoryRectangular', '--screen', '320']) === 2);
 
-console.log('\n⑤ 通用 7 档模板与对外纯净度');
-const starterJs = fileURLToPath(new URL('../../examples/starter/widget.js', import.meta.url));
-const starterMockPath = fileURLToPath(new URL('../../examples/starter/mock.json', import.meta.url));
-const starterYamlPath = fileURLToPath(new URL('../../examples/starter/module.yaml', import.meta.url));
+console.log('\n⑤ 7 档夹具全量校验与对外纯净度');
+const starterJs = fileURLToPath(new URL('./fixtures/widget.js', import.meta.url));
+const starterMockPath = fileURLToPath(new URL('./fixtures/mock.json', import.meta.url));
+const starterYamlPath = fileURLToPath(new URL('./fixtures/module.yaml', import.meta.url));
 const starterMock = JSON.parse(readFileSync(starterMockPath, 'utf8'));
 const starterLoaded = await load(starterJs);
 
@@ -151,11 +151,11 @@ for (const fam of FACTS.widgetFamilies) {
     }
   }
 }
-ok('starter 模板在全部 7 档 ×（正常/降级）均零告警通过', starterClean, starterProblems.join(' | ') || '14/14 ok');
-ok('starter 模板全部 7 档可正常出稿（exit 0）',
+ok('7 档夹具在全部 7 档 ×（正常/降级）均零告警通过', starterClean, starterProblems.join(' | ') || '14/14 ok');
+ok('7 档夹具全部 7 档可正常出稿（exit 0）',
   FACTS.widgetFamilies.every((f) => rcOf([starterJs, '--family', f, '--mock', starterMockPath, '--out', path.join(tmpdir(), `starter-${f}.html`)]) === 0));
 const yamlText = readFileSync(starterYamlPath, 'utf8');
-ok('starter/module.yaml 含 env_schema / scriptings / widgets',
+ok('fixtures/module.yaml 含 env_schema / scriptings / widgets',
   /env_schema:/.test(yamlText) && /scriptings:/.test(yamlText) && /widgets:/.test(yamlText));
 
 const LEAK_RULES = [

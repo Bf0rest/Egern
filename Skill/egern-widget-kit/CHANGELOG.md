@@ -1,5 +1,11 @@
 # CHANGELOG
 
+## 1.1.0
+
+- **新增同源纯规范 Skill `egern-widget-spec`**：纯 Markdown、零脚本与运行时依赖，适合无本地命令行执行能力的 AI 助手或直接真机调试场景；与完整开发套件 `egern-widget-kit` 共享规范文档，按需二选一安装。
+- **取消 `examples/` 模板目录**：将工具链自检样本收编为校验夹具 `scripts/kit/fixtures/`；将 `ctx.storage` 读时剪枝封装与最小模块 `.yaml` 结构片段直接内嵌至 `references/dsl-and-runtime.md`。
+- **规范文档去耦**：`references/layout-and-sizing.md` 移除本地脚本路径耦合，确保两套 Skill 的核心文档完全同源共享。
+
 ## 1.0.0
 
 - **升级为通用 Egern 小组件完整开发 Skill**：

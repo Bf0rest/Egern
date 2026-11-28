@@ -1,6 +1,6 @@
 ---
 name: egern-widget-kit
-description: "Egern iOS 小组件开发规范与本地出稿工具包（Egern iOS Widget development guide & local preview toolkit）：整合实测 DSL 崩溃黑名单、运行时与刷新真相、Apple HIG 画布与 1.20× 高度预算、完整 7 档模板与模块 YAML 范例，以及零依赖 Node.js 静态体检 / 1:1 HTML 交互读数出稿工具。触发词：Egern 小组件 / 写 widget / 改版式 / 出稿 / 量尺寸 / widget module / Egern DSL。"
+description: "Egern iOS 小组件开发规范与本地出稿工具包（Egern iOS Widget development guide & local preview toolkit）：整合实测 DSL 崩溃黑名单、运行时与刷新真相、Apple HIG 画布与 1.20× 高度预算，以及零依赖 Node.js 静态体检 / 1:1 HTML 交互读数出稿工具（与纯规范版 egern-widget-spec 二选一安装）。触发词：Egern 小组件 / 写 widget / 改版式 / 出稿 / 量尺寸 / widget module / Egern DSL。"
 ---
 
 # egern-widget-kit
@@ -30,7 +30,7 @@ Egern 小组件运行在 iOS WidgetKit 受限沙盒内，动手写代码前先�
 
 1. **定能力与数据**：按 `references/dsl-and-runtime.md` 确认数据源、失败降级（取不到数据一律灰 `--`，严禁编造假值）、`ctx.storage` 缓存结构与 `$input.purpose` 契约。
 2. **算画布与高度预算**：按 `references/layout-and-sizing.md` 选定目标屏宽档（通用发布取中间档 `402`），用 **4pt 栅格** 与 **1.20× 行盒模型** 提前算出各档高度余量（余量 `< 2pt` 贴死、`< 0` 溢出）。
-3. **写组件与模块表单**：从 `examples/starter/` 复制骨架（已含 7 档 `widgetFamily` 分支、深浅配色、失败兜底、`kv` 缓存封装与配套 `module.yaml`）。
+3. **写组件与模块表单**：按 `references/dsl-and-runtime.md` 与 `references/layout-and-sizing.md` 直接编写组件脚本与模块 `.yaml`（需要缓存或打包时可直接使用文档内的 `ctx.storage` 剪枝片段与最小模块声明结构）。
 4. **本地体检与出稿**：
    ```bash
    # ① 静态 + 动态体检（检查未定义 ctx 字段、非官方属性、真机致命枚举）
@@ -74,7 +74,7 @@ Egern 小组件运行在 iOS WidgetKit 受限沙盒内，动手写代码前先�
 
 ## 四、CLI 工具使用手册
 
-> 以下命令均在 **kit 根目录**（本文件所在目录）下执行。
+> 以下命令以 **kit 根目录**（本文件所在目录）为基准；若当前在组件项目目录工作，直接将 `<skill_dir>/scripts/kit/inspect.mjs` 等路径传给 `node` 即可，无需切换工作目录。
 
 ### 参数说明
 
@@ -127,18 +127,18 @@ egern-widget-kit/
 │   ├── draft-discipline.md      ← 证据优先级与出稿可信边界
 │   ├── official-facts.md        ← Egern 官方文档可查证事实索引 + 稿页差异对账表
 │   └── support-matrix.md        ← 自动生成：元素 / 属性 / 默认值 / ctx 全表
-├── scripts/kit/
-│   ├── inspect.mjs              ← 静态 + 动态体检命令
-│   ├── draft.mjs                ← 1:1 HTML 出稿预览命令
-│   ├── selfcheck.mjs            ← 工具链、示例模板与纯净度一键自检
-│   ├── gen-support-matrix.mjs   ← 重新生成 support-matrix.md
-│   └── lib/                     ← 渲染器 / HIG 基座 / 读数浮层 / 体检与模拟 ctx
-└── examples/
-    ├── starter/                 ← 完整 7 档通用骨架 + module.yaml 表单 + mock.json 样本
-    └── weather/                 ← 最小公开天气 API 示例
+└── scripts/kit/
+    ├── inspect.mjs              ← 静态 + 动态体检命令
+    ├── draft.mjs                ← 1:1 HTML 出稿预览命令
+    ├── selfcheck.mjs            ← 工具链与纯净度一键自检
+    ├── gen-support-matrix.mjs   ← 重新生成 support-matrix.md
+    ├── fixtures/                ← 自检用测试夹具（非开发模板）
+    └── lib/                     ← 渲染器 / HIG 基座 / 读数浮层 / 体检与模拟 ctx
 ```
 
 ## 六、安装方式
+
+> **与 `egern-widget-spec` 二选一安装**（切勿同时安装，以免触发词重叠）；若所用 AI 助手无法在本地执行命令行，或不需要本地预览工具，请改用纯规范版 `egern-widget-spec`。
 
 1. 确认本机已安装 **Node.js ≥ 18**（仅用 `node:` 标准库，零依赖，无需 `npm install`）。
 2. 将整个 `egern-widget-kit/` 目录完整复制到对应 AI Agent 的技能目录：
