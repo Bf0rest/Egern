@@ -1,0 +1,35 @@
+name: Service Status Widget
+description: 通用 7 档 Egern 小组件模块模板（含深浅配色、透明样式与 env_schema 表单）。
+
+env_schema:
+  TITLE:
+    name: 卡片标题
+    description: 显示在组件左上角的标题文案。
+    default_value: Service Status
+  ENDPOINT:
+    name: 状态接口 URL
+    description: 返回 uptime / latencyMs / region / series 的 JSON 地址。
+    default_value: https://status.example.com/api/summary.json
+  THEME:
+    name: 主题配色
+    description: 切换组件与内联 SVG 图表的深浅色调。
+    options: ["深色（默认）", "浅色"]
+  STYLE:
+    name: 卡片背景
+    description: 透明模式需搭配 iOS 主屏幕透明外观，仅对主屏档位生效。
+    options: ["默认", "透明"]
+  REFRESH:
+    name: 建议刷新间隔（分钟）
+    description: 设 0 表示交由系统调度；WidgetKit 最小生效下界约 5 分钟。
+    default_value: "30"
+
+scriptings:
+- generic:
+    name: ServiceStatusWidget
+    script_url: https://example.com/widgets/service-status.js
+    timeout: 15
+    update_interval: 86400
+
+widgets:
+- name: Service Status
+  script_name: ServiceStatusWidget

@@ -1,0 +1,7 @@
+{
+  "status": "Operational",
+  "uptime": 99.96,
+  "latencyMs": 42,
+  "region": "Tokyo · ap-northeast-1",
+  "series": [38, 44, 41, 52, 47, 39, 43, 61, 45, 40, 39, 42]
+}
