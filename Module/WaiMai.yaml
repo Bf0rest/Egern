@@ -1,6 +1,7 @@
 name: "美团外卖去开屏广告"
-description: "Remove Meituan Waimai splash ad. Returns empty JSON for startpicture and appstatus ad requests. Verified 2026-12-06."
+description: "仅去除开屏广告"
 author: "Bf0rest"
+icon: "https://raw.githubusercontent.com/DeerFishSheep/icons/main/%E5%BA%94%E7%94%A8%E5%9B%BE%E6%A0%87/%E7%BE%8E%E5%9B%A2%E5%A4%96%E5%8D%96.png"
 url_rewrites:
   - match: "^https://wmapi\\.meituan\\.com/api/v\\d+/startpicture"
     location: "http://reject-dict/"
