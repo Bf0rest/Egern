@@ -4,18 +4,19 @@ author: "奶思"
 homepage: "https://github.com/fmz200/wool_scripts"
 icon: "https://raw.githubusercontent.com/fmz200/wool_scripts/main/icons/gif/naisi-01.gif"
 
-# 上游：fmz200/wool_scripts，作者奶思，文件内日期 2026-11-11
-#   Surge/module/split/partM/Meituan-MeituanWaimai.sgmodule
-#   Loon/plugin/split/partM/Meituan-MeituanWaimai.lpx
-#   QuantumultX/rewrite/split/partM/Meituan-MeituanWaimai.snippet
-# 仅做格式转换，规则与上游逐条对应，未合并其他来源。
-# 唯一偏离：上游 MITM 未含 wmapi.meituan.com，第一条 HTTPS
-# 重写无法触发，此处补上。
+# 上游：fmz200/wool_scripts，作者奶思，文件内日期 2026-11-11。
+# 与上游版区别：开屏接口不用 reject-dict，改用脚本清空
+# startpicture 数组（逻辑参考 kokoryh/Script），避免广告位残留。
+# 其余规则与上游逐条对应。MITM 补 wmapi.meituan.com（上游缺）。
+
+scriptings:
+  - http_response:
+      name: "美团外卖开屏"
+      match: "^https?://wmapi\\.meituan\\.com/api/v\\d+/(loadInfo|openscreen|startpicture)"
+      script_url: "https://raw.githubusercontent.com/Bf0rest/Egern/main/Module/waimai-splash.js"
+      body_required: true
 
 url_rewrites:
-  - match: "^https?://wmapi\\.meituan\\.com/api/v7/(loadInfo|openscreen|startpicture)\\?"
-    location: "http://reject-dict/"
-
   - match: "^https?://(s3plus|flowplus)\\.meituan\\.net/v\\d/\\w+/linglong/\\w+\\.(gif|jpg|mp4)"
     location: "http://reject-img/"
 
