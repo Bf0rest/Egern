@@ -1,13 +1,42 @@
-name: "美团外卖去开屏广告"
-description: "仅去除开屏广告"
-author: "Bf0rest"
-icon: "https://raw.githubusercontent.com/DeerFishSheep/icons/main/%E5%BA%94%E7%94%A8%E5%9B%BE%E6%A0%87/%E7%BE%8E%E5%9B%A2%E5%A4%96%E5%8D%96.png"
+name: "美团 & 美团外卖"
+description: "某些APP要清除缓存或者重新安装拦截广告才会生效！"
+author: "奶思"
+homepage: "https://github.com/fmz200/wool_scripts"
+icon: "https://raw.githubusercontent.com/fmz200/wool_scripts/main/icons/gif/naisi-01.gif"
+
+# 上游：fmz200/wool_scripts，作者奶思，文件内日期 2026-11-11
+#   Surge/module/split/partM/Meituan-MeituanWaimai.sgmodule
+#   Loon/plugin/split/partM/Meituan-MeituanWaimai.lpx
+#   QuantumultX/rewrite/split/partM/Meituan-MeituanWaimai.snippet
+# 仅做格式转换，规则与上游逐条对应，未合并其他来源。
+# 唯一偏离：上游 MITM 未含 wmapi.meituan.com，第一条 HTTPS
+# 重写无法触发，此处补上。
+
 url_rewrites:
-  - match: "^https://wmapi\\.meituan\\.com/api/v\\d+/startpicture"
+  - match: "^https?://wmapi\\.meituan\\.com/api/v7/(loadInfo|openscreen|startpicture)\\?"
     location: "http://reject-dict/"
-  - match: "^https://www\\.meituan\\.com/api/v2/appstatus\\?ad"
+
+  - match: "^https?://(s3plus|flowplus)\\.meituan\\.net/v\\d/\\w+/linglong/\\w+\\.(gif|jpg|mp4)"
+    location: "http://reject-img/"
+
+  - match: "^https?://img\\.meituan\\.net/bizad/bizad_brandCpt_\\d+\\.jpg"
+    location: "http://reject-img/"
+
+  - match: "^https?://img\\.meituan\\.net/goodsawardpic/[a-f0-9]+\\.png\\.webp"
+    location: "http://reject-img/"
+
+  - match: "^https?://s3plus\\.meituan\\.net/ocean-blk-index/index/blk_conf_73\\.json"
     location: "http://reject-dict/"
+
+  - match: "^https?://s3plus\\.meituan\\.net/v1/mss_\\w+/(brandcpt-vedio|waimai-alita)/\\w+\\.zip$"
+    location: "http://reject-dict/"
+
+  - match: "^http://59\\.82\\.113\\.10/amdc/mobileDispatch\\?appkey=213807&"
+    location: "http://reject-dict/"
+
 mitm:
   hostnames:
     - "wmapi.meituan.com"
-    - "www.meituan.com"
+    - "img.meituan.net"
+    - "s3plus.meituan.net"
+    - "flowplus.meituan.net"
