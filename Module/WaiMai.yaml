@@ -5,9 +5,34 @@ homepage: "https://github.com/fmz200/wool_scripts"
 icon: "https://raw.githubusercontent.com/fmz200/wool_scripts/main/icons/gif/naisi-01.gif"
 
 # 上游：fmz200/wool_scripts，作者奶思，文件内日期 2026-11-11。
-# 与上游版区别：开屏接口不用 reject-dict，改用脚本清空
-# startpicture 数组（逻辑参考 kokoryh/Script），避免广告位残留。
-# 其余规则与上游逐条对应。MITM 补 wmapi.meituan.com（上游缺）。
+# 偏离上游之处：
+# 1. MITM 补 wmapi.meituan.com（上游缺）及开屏图床 p0/p1/p2.meituan.net。
+# 2. 开屏接口不用 reject-dict，改用脚本清空 startpicture 等字段
+#    （逻辑参考 kokoryh/Script、your98k/Rule-Hub）。
+# 3. 开屏整屏图 302 到不可解析域名：reject-img 会留下白底容器，
+#    素材拉取硬失败则容器不出现（your98k 真机对照，2026-12-05）。
+# 4. 封 Shark/mquic 隧道域名，迫使外卖 API 回落 HTTP，
+#    否则 wmapi 请求走隧道、脚本根本执行不到。
+
+rules:
+  - domain_wildcard:
+      match: "shark-*.meituan.com"
+      policy: REJECT
+  - domain_wildcard:
+      match: "shark-*.sankuai.com"
+      policy: REJECT
+  - domain_wildcard:
+      match: "mquic-*.meituan.com"
+      policy: REJECT
+  - domain_wildcard:
+      match: "mquic-*.sankuai.com"
+      policy: REJECT
+  - domain:
+      match: "shark-wm.meituan.com"
+      policy: REJECT
+  - domain:
+      match: "shark-wm.sankuai.com"
+      policy: REJECT
 
 scriptings:
   - http_response:
@@ -17,8 +42,13 @@ scriptings:
       body_required: true
 
 url_rewrites:
+  - match: "^https?://(p0|p1|p2|img)\\.meituan\\.net/.*@1284w_1l"
+    location: "http://null.invalid/blank.png"
+    status_code: 302
+
   - match: "^https?://(s3plus|flowplus)\\.meituan\\.net/v\\d/\\w+/linglong/\\w+\\.(gif|jpg|mp4)"
-    location: "http://reject-img/"
+    location: "http://null.invalid/blank.png"
+    status_code: 302
 
   - match: "^https?://img\\.meituan\\.net/bizad/bizad_brandCpt_\\d+\\.jpg"
     location: "http://reject-img/"
@@ -39,5 +69,8 @@ mitm:
   hostnames:
     - "wmapi.meituan.com"
     - "img.meituan.net"
+    - "p0.meituan.net"
+    - "p1.meituan.net"
+    - "p2.meituan.net"
     - "s3plus.meituan.net"
     - "flowplus.meituan.net"
