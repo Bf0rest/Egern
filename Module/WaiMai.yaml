@@ -1,76 +1,47 @@
-name: "美团 & 美团外卖"
-description: "某些APP要清除缓存或者重新安装拦截广告才会生效！"
-author: "奶思"
-homepage: "https://github.com/fmz200/wool_scripts"
-icon: "https://raw.githubusercontent.com/fmz200/wool_scripts/main/icons/gif/naisi-01.gif"
+name: "美团外卖去开屏广告"
+description: "仅去除开屏广告"
+author: "Bf0rest"
+homepage: "https://github.com/Bf0rest/Egern"
+icon: "https://raw.githubusercontent.com/DeerFishSheep/icons/main/%E5%BA%94%E7%94%A8%E5%9B%BE%E6%A0%87/%E7%BE%8E%E5%9B%A2%E5%A4%96%E5%8D%96.png"
+open_url: "https://apps.apple.com/app/id737310995"
 
-# 上游：fmz200/wool_scripts，作者奶思，文件内日期 2026-11-11。
-# 偏离上游之处：
-# 1. MITM 补 wmapi.meituan.com（上游缺）及开屏图床 p0/p1/p2.meituan.net。
-# 2. 开屏接口不用 reject-dict，改用脚本清空 startpicture 等字段
-#    （逻辑参考 kokoryh/Script、your98k/Rule-Hub）。
-# 3. 开屏整屏图 302 到不可解析域名：reject-img 会留下白底容器，
-#    素材拉取硬失败则容器不出现（your98k 真机对照，2026-12-05）。
-# 4. 封 Shark/mquic 隧道域名，迫使外卖 API 回落 HTTP，
-#    否则 wmapi 请求走隧道、脚本根本执行不到。
+# 上游与机制来源：
+# - your98k/Rule-Hub 美团外卖 Stash 覆写 v1.2.0（2026-12-05 真机实测）：
+#   开屏为一张全屏图（p0/p1/p2/img.meituan.net，@1284w）；
+#   reject-img / 404 留白底容器加倒计时，302 到不可解析域名使素材
+#   拉取硬失败，App 不显示广告容器；隧道控制面走裸 IP 拉取
+#   shark-wm 端点，域名规则拦不到，必须按 IP 封 fetch 接口。
+# - blockHTTPDNS（作者可莉、VirgilClyne，收录于 fmz200/wool_scripts）：
+#   fetch 裸 IP 的 URL-REGEX 规则与美团 HTTPDNS 域名规则源自该模块。
+# - fmz200/wool_scripts「美团 & 美团外卖」（作者奶思）：上一版模块的
+#   上游来源，极简版已不保留其应用内广告规则。
+# - 图标：DeerFishSheep/icons 美团外卖图标。
+#
+# 实测结论（2026-12-07）：清缓存后连开多次无开屏空位，
+# QUIC 保持 Egern 默认即可，无需全局 block_quic。
 
 rules:
-  - domain_wildcard:
-      match: "shark-*.meituan.com"
-      policy: REJECT
-  - domain_wildcard:
-      match: "shark-*.sankuai.com"
-      policy: REJECT
-  - domain_wildcard:
-      match: "mquic-*.meituan.com"
-      policy: REJECT
-  - domain_wildcard:
-      match: "mquic-*.sankuai.com"
+  - url_regex:
+      match: "^http:\\/\\/103\\.37\\.155\\.60\\/fetch"
       policy: REJECT
   - domain:
-      match: "shark-wm.meituan.com"
+      match: "httpdns.meituan.com"
       policy: REJECT
   - domain:
-      match: "shark-wm.sankuai.com"
+      match: "httpdnsmultiapi.meituan.com"
       policy: REJECT
-
-scriptings:
-  - http_response:
-      name: "美团外卖开屏"
-      match: "^https?://wmapi\\.meituan\\.com/api/v\\d+/(loadInfo|openscreen|startpicture)"
-      script_url: "https://raw.githubusercontent.com/Bf0rest/Egern/main/Module/waimai-splash.js"
-      body_required: true
+  - domain:
+      match: "httpdnsmultiapivip.meituan.com"
+      policy: REJECT
 
 url_rewrites:
   - match: "^https?://(p0|p1|p2|img)\\.meituan\\.net/.*@1284w_1l"
     location: "http://null.invalid/blank.png"
     status_code: 302
 
-  - match: "^https?://(s3plus|flowplus)\\.meituan\\.net/v\\d/\\w+/linglong/\\w+\\.(gif|jpg|mp4)"
-    location: "http://null.invalid/blank.png"
-    status_code: 302
-
-  - match: "^https?://img\\.meituan\\.net/bizad/bizad_brandCpt_\\d+\\.jpg"
-    location: "http://reject-img/"
-
-  - match: "^https?://img\\.meituan\\.net/goodsawardpic/[a-f0-9]+\\.png\\.webp"
-    location: "http://reject-img/"
-
-  - match: "^https?://s3plus\\.meituan\\.net/ocean-blk-index/index/blk_conf_73\\.json"
-    location: "http://reject-dict/"
-
-  - match: "^https?://s3plus\\.meituan\\.net/v1/mss_\\w+/(brandcpt-vedio|waimai-alita)/\\w+\\.zip$"
-    location: "http://reject-dict/"
-
-  - match: "^http://59\\.82\\.113\\.10/amdc/mobileDispatch\\?appkey=213807&"
-    location: "http://reject-dict/"
-
 mitm:
   hostnames:
-    - "wmapi.meituan.com"
     - "img.meituan.net"
     - "p0.meituan.net"
     - "p1.meituan.net"
     - "p2.meituan.net"
-    - "s3plus.meituan.net"
-    - "flowplus.meituan.net"
