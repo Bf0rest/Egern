@@ -1,46 +1,51 @@
 // 美团外卖开屏广告脚本（Egern 原生格式）
-// 逻辑参考 kokoryh/Script js/dev/self_use.js 中美团外卖段：
-//   loadInfo    -> data.startpicture 置空数组
-//   startpicture-> data.start_picture 置空 ad/mk
-//   openscreen  -> 返回空 start_picture
-// 与 reject-dict 的区别：响应其他字段原样保留，
-// App 明确收到「无开屏广告」，不预留广告位。
+// 逻辑参考 kokoryh/Script 与 your98k/Rule-Hub 美团外卖覆写：
+//   loadInfo    -> data.startpicture / start_pictures / start_picture 置空
+//   startpicture-> 同上，触发 App 清理本地开屏素材
+//   openscreen  -> 同上
+// 注意：外卖 API 多走 Shark/QUIC 隧道，wmapi 请求未必进 HTTP 引擎，
+// 本脚本只有在隧道被封、API 回落 HTTP 时才会真正执行。
 
 export default async function (ctx) {
   const url = ctx.request?.url || "";
   if (!url.includes("wmapi.meituan.com")) return;
 
-  let obj;
-  try {
-    obj = await ctx.response.json();
-  } catch (e) {
-    return;
-  }
-  if (!obj || typeof obj !== "object") return;
+  const emptyStartPicture = JSON.stringify({ ad: [], mk: [], birthdaymk: [] });
 
-  if (url.includes("loadInfo")) {
-    if (obj.data && obj.data.startpicture) {
-      obj.data.startpicture = [];
-      return { body: obj };
-    }
-    return;
-  }
-
-  if (url.includes("startpicture")) {
-    obj.data = { start_picture: JSON.stringify({ ad: [], mk: [] }) };
-    return { body: obj };
-  }
-
-  if (url.includes("openscreen")) {
+  if (url.includes("openscreen") || url.includes("startpicture")) {
     return {
       body: {
-        data: { start_picture: "", setStart_picture: true },
         code: 0,
-        msg: null,
-        setMsg: false,
-        setCode: true,
-        setData: true,
+        msg: "成功",
+        data: {
+          startpicture: [],
+          start_pictures: [],
+          start_picture: emptyStartPicture,
+        },
       },
     };
+  }
+
+  if (url.includes("loadInfo")) {
+    let obj;
+    try {
+      obj = await ctx.response.json();
+    } catch (e) {
+      return;
+    }
+    if (!obj || typeof obj !== "object" || !obj.data || typeof obj.data !== "object") return;
+    let changed = false;
+    if ("startpicture" in obj.data) { obj.data.startpicture = []; changed = true; }
+    if ("start_pictures" in obj.data) { obj.data.start_pictures = []; changed = true; }
+    if (typeof obj.data.start_picture === "string") {
+      obj.data.start_picture = emptyStartPicture;
+      changed = true;
+    } else if (obj.data.start_picture && typeof obj.data.start_picture === "object") {
+      obj.data.start_picture.ad = [];
+      obj.data.start_picture.mk = [];
+      obj.data.start_picture.birthdaymk = [];
+      changed = true;
+    }
+    if (changed) return { body: obj };
   }
 }
