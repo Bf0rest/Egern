@@ -3,8 +3,13 @@
 // 原理：Gemini App 只显示“不支持”，不说原因。原因在后端
 // robinfrontend-pa.googleapis.com 的错误响应体里：
 // "This service is not yet available in your location CN."
-// 本脚本只盯这一句：拦截 robinfrontend 的 $rpc 错误响应，
-// 解压后匹配到这句就发通知，告诉你出口被判成了哪个地区。
+// 本脚本只盯地区判定的原话：拦截 robinfrontend 的 $rpc 错误响应，
+// 解压后匹配到地区不支持的说法就发通知，告诉你出口被判成了哪个地区。
+// 已知两种说法：
+//   主服务："This service is not yet available in your location CN."（1060）
+//   Notebook："Service not available in your region (CN)."（1160，
+//   藏在 Dependency RPC failed 的堆栈里，App 只显示“无法连接到
+//   Gemini Notebook，请稍后重试”）
 // 其他错误一律不通知——探索阶段确认过，启动时的 500、403
 // 都是这句地区判定的连带结果，单独报只会添乱。
 //
@@ -40,12 +45,30 @@ export default async function (ctx) {
   }
   const text = new TextDecoder('utf-8', { fatal: false }).decode(data);
 
-  const match = text.match(
-    /This service is not yet available in your location ([A-Z]{2})\./
-  );
-  if (!match) return { body: bytes };
+  const patterns = [
+    {
+      regex: /This service is not yet available in your location ([A-Z]{2})\./,
+      code: '1060',
+      phrase: (loc) =>
+        `This service is not yet available in your location ${loc}.`,
+    },
+    {
+      regex: /Service not available in your region \(([A-Z]{2})\)/,
+      code: '1160',
+      phrase: (loc) => `Service not available in your region (${loc}).`,
+    },
+  ];
+  let matched = null;
+  for (const pattern of patterns) {
+    const m = text.match(pattern.regex);
+    if (m) {
+      matched = { location: m[1], code: pattern.code, phrase: pattern.phrase(m[1]) };
+      break;
+    }
+  }
+  if (!matched) return { body: bytes };
 
-  const location = match[1];
+  const location = matched.location;
   const method = url.split('/').pop().split('?')[0] || 'RobinService';
   const now = Date.now();
   const cooldownMs =
@@ -63,8 +86,8 @@ export default async function (ctx) {
   if (shouldNotify) {
     try {
       ctx.notify({
-        title: `Gemini 不支持：出口被判 ${location}（1060）`,
-        body: `服务器原话：This service is not yet available in your location ${location}.`,
+        title: `Gemini 不支持：出口被判 ${location}（${matched.code}）`,
+        body: `服务器原话：${matched.phrase}`,
       });
     } catch (e) {}
   }
