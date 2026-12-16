@@ -3,7 +3,8 @@
 // 原理：Gemini App 只显示“不支持”之类的笼统提示，不说原因。
 // 原因在后端 robinfrontend-pa.googleapis.com 的错误响应体里，例如
 // "This service is not yet available in your location CN." 加错误码 1060。
-// 本脚本拦截 GetNotebookUser / ListConversations 的非 200 响应，
+// 本脚本拦截 robinfrontend 所有 $rpc 请求的非 200 响应
+//（GetNotebookUser、ListConversations、GetUserPreferences 等），
 // 解压后提取判定地区、错误码和服务器原话，发通知说明原因。
 //
 // 能识别的：
