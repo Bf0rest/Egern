@@ -93,9 +93,15 @@ export default async function (ctx) {
     title = 'Gemini 请求受限（429）';
     reason = '服务器说请求太频繁或额度受限，等一会儿再试，或换节点排除共享出口被限流。';
     dedupeKey = 'rate-limit';
+  } else if (text.includes('Dependency RPC failed')) {
+    title = `Gemini 后端依赖调用失败（${status}）`;
+    reason =
+      '服务器内部依赖服务调用失败，单看这条定不了是不是地区问题。' +
+      '如果同时有 1060 地区通知，以那个为准；没有就重试一次，或换节点对比。';
+    dedupeKey = `dependency:${status}`;
   } else if (status >= 500) {
     title = `Gemini 服务器错误（${status}）`;
-    reason = 'Google 后端返回服务器错误，和节点地区无关，稍后再试。';
+    reason = 'Google 后端返回服务器错误，稍后再试；如果反复出现，换节点对比排除出口问题。';
     dedupeKey = `server:${status}`;
   } else {
     title = `Gemini 请求失败（${status}${code ? ' / ' + code : ''}）`;
