@@ -1,19 +1,34 @@
-// Gemini 地区不支持原因通知（Egern http_response 脚本）
+// Gemini 错误原因通知（Egern http_response 脚本）
 //
-// 原理：Gemini App 只显示“不支持”，不说原因。原因在后端
-// robinfrontend-pa.googleapis.com 的 400 响应体里，形如
+// 原理：Gemini App 只显示“不支持”之类的笼统提示，不说原因。
+// 原因在后端 robinfrontend-pa.googleapis.com 的错误响应体里，例如
 // "This service is not yet available in your location CN." 加错误码 1060。
-// 本脚本拦截这类响应，解压后把判定地区提取出来发通知。
+// 本脚本拦截 GetNotebookUser / ListConversations 的非 200 响应，
+// 解压后提取判定地区、错误码和服务器原话，发通知说明原因。
+//
+// 能识别的：
+//   400 地区不支持（location XX / 1060）
+//   401 / 403 登录失效或权限被拒
+//   429 请求太频繁或额度受限
+//   5xx Google 服务器错误
+//   其他非 200：带状态码和服务器原话片段通知
+// 识别不了的：
+//   “Sending when back online”这类离线提示是 App 在请求根本没通
+//   （节点不通、超时、DNS/TLS 失败）时自己显示的，服务器没有返回
+//   任何响应，响应脚本无从拦截。那种情况看 Egern 连接记录里
+//   robinfrontend-pa.googleapis.com 那条是超时还是被拒。
 //
 // 只读响应状态、响应体和 URL 里的方法名，不读请求头、不碰账号信息。
 // 响应体原样返回，不影响 App 本身的行为。
 //
 // 配套模块：gemini-region-alert.yaml
 // env 可选：COOLDOWN_MINUTES 通知冷却分钟数，默认 10
-//（App 启动时 GetNotebookUser 和 ListConversations 会同时报 400，只通知一次）
+//（App 启动时两条请求会同时报错，同类错误只通知一次）
 
 export default async function (ctx) {
-  if (!ctx.response || ctx.response.status !== 400) return;
+  if (!ctx.response) return;
+  const status = ctx.response.status;
+  if (status >= 200 && status < 300) return;
 
   const url = (ctx.request && ctx.request.url) || '';
   if (!url.includes('robinfrontend-pa.googleapis.com')) return;
@@ -24,58 +39,86 @@ export default async function (ctx) {
   } catch (e) {
     return;
   }
-  if (!bytes.length) return { body: bytes };
 
   // 响应体是 gzip 压缩的 protobuf，先解压再找明文
   let data = bytes;
   const encoding = (ctx.response.headers.get('content-encoding') || '').toLowerCase();
-  if (encoding.includes('gzip')) {
+  if (encoding.includes('gzip') && bytes.length) {
     try {
       const out = await ctx.compress.gunzip(bytes);
       if (out && out.length) data = out;
     } catch (e) {}
   }
-
-  const text = new TextDecoder('utf-8', { fatal: false }).decode(data);
+  const text = data.length ? new TextDecoder('utf-8', { fatal: false }).decode(data) : '';
 
   const locMatch = text.match(/location ([A-Z]{2})\b/);
   const codeMatch = text.match(/[(（](\d{4})[)）]/) || text.match(/\b(1060)\b/);
   const isRegionError =
-    !!locMatch ||
-    text.includes('1060') ||
-    text.includes('尚未在你所在的地区推出') ||
-    /not (yet )?(available|supported) in your (location|country)/i.test(text);
+    status === 400 &&
+    (!!locMatch ||
+      text.includes('1060') ||
+      text.includes('尚未在你所在的地区推出') ||
+      /not (yet )?(available|supported) in your (location|country)/i.test(text));
 
-  if (!isRegionError) return { body: bytes };
+  // 从 protobuf 里捞一段可读的服务器原话，优先带关键词的
+  function serverSnippet() {
+    const runs = text.match(/[\x20-\x7e]{12,}/g) || [];
+    const useful = runs.filter((s) =>
+      /error|exception|not |permission|denied|available|supported|quota|limit|unauthenticated|invalid/i.test(s)
+    );
+    const pick = (useful[0] || runs[0] || '').trim();
+    return pick.length > 160 ? pick.slice(0, 160) + '…' : pick;
+  }
 
-  const location = locMatch ? locMatch[1] : '未知';
-  const code = codeMatch ? codeMatch[1] : '1060';
   const method = url.split('/').pop().split('?')[0] || 'RobinService';
+  const location = locMatch ? locMatch[1] : null;
+  const code = codeMatch ? codeMatch[1] : null;
+
+  let title, reason, dedupeKey;
+  if (isRegionError) {
+    title = `Gemini 不支持：出口被判 ${location || '未知地区'}（${code || '1060'}）`;
+    reason =
+      `服务器原话：This service is not yet available in your location ${location || '?'}.` +
+      `\n当前 AI 节点的出口被 Google 判定为 ${location || '不支持的地区'}，换一个节点再打开 Gemini。` +
+      `具体是哪个节点看 Egern 连接记录里 robinfrontend-pa.googleapis.com 那条。`;
+    dedupeKey = `region:${location || '?'}`;
+  } else if (status === 401 || status === 403) {
+    title = `Gemini 登录或权限被拒（${status}）`;
+    reason = '服务器拒绝了这次请求的身份，可能是登录失效或账号权限问题，重新登录 Gemini 试试。';
+    dedupeKey = `auth:${status}`;
+  } else if (status === 429) {
+    title = 'Gemini 请求受限（429）';
+    reason = '服务器说请求太频繁或额度受限，等一会儿再试，或换节点排除共享出口被限流。';
+    dedupeKey = 'rate-limit';
+  } else if (status >= 500) {
+    title = `Gemini 服务器错误（${status}）`;
+    reason = 'Google 后端返回服务器错误，和节点地区无关，稍后再试。';
+    dedupeKey = `server:${status}`;
+  } else {
+    title = `Gemini 请求失败（${status}${code ? ' / ' + code : ''}）`;
+    reason = '服务器返回了非预期的错误状态，原因见下面的服务器原话。';
+    dedupeKey = `other:${status}:${code || ''}`;
+  }
+
+  const snippet = isRegionError ? '' : serverSnippet();
   const now = Date.now();
   const cooldownMs = (parseFloat((ctx.env && ctx.env.COOLDOWN_MINUTES) || '10') || 10) * 60000;
 
-  // 冷却期内同一地区只通知一次，避免启动时两条 400 连发两条通知
   let last = null;
   try { last = ctx.storage.getJSON('gemini-region-alert:last'); } catch (e) {}
-  const shouldNotify = !last || last.location !== location || now - (last.at || 0) > cooldownMs;
+  const shouldNotify = !last || last.key !== dedupeKey || now - (last.at || 0) > cooldownMs;
 
   try {
-    ctx.storage.setJSON('gemini-region-alert:last', { at: now, location, code, method });
+    ctx.storage.setJSON('gemini-region-alert:last', { at: now, key: dedupeKey, status, code, location, method });
   } catch (e) {}
 
   if (shouldNotify) {
-    const serverText =
-      location !== '未知'
-        ? `This service is not yet available in your location ${location}.`
-        : 'Gemini 尚未在你所在的地区推出。';
     try {
       ctx.notify({
-        title: `Gemini 不支持：出口被判 ${location}（${code}）`,
+        title,
         body:
-          `服务器原话：${serverText}\n` +
-          `触发请求：${method}\n` +
-          `当前 AI 节点的出口被 Google 判定为 ${location}，换一个节点再打开 Gemini。` +
-          `具体是哪个节点看 Egern 连接记录里 robinfrontend-pa.googleapis.com 那条。`,
+          `${reason}\n触发请求：${method}，状态码 ${status}` +
+          (snippet ? `\n服务器原话：${snippet}` : ''),
       });
     } catch (e) {}
   }
