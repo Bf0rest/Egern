@@ -160,7 +160,7 @@ export default async function (ctx) {
     dedupeKey = `region:${location || '?'}`;
   } else if (status === 401 || status === 403) {
     title = `请求被拒：登录或权限问题（${status}）`;
-    reason = '服务器拒绝了这次请求的身份，可能是登录失效或账号权限问题，重新登录 Gemini 试试。';
+    reason = '服务器拒绝了这次请求的身份或权限，不一定是登录失效，先看下面的服务器原话；核心服务反复被拒再考虑重新登录。';
     dedupeKey = `auth:${source}:${status}`;
   } else if (status === 429) {
     title = '请求受限（429）';
