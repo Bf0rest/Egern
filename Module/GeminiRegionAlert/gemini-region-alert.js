@@ -223,7 +223,12 @@ export default async function (ctx) {
   state.pending = null;
   if (isRegionError) state.lastRegionAt = now;
   if (!state.lastByKey) state.lastByKey = {};
-  const shouldNotify = now - (state.lastByKey[dedupeKey] || 0) > cooldownMs;
+  // 地区错误冷却单独算，默认 60 秒：启动时多条请求同时报 1060 只弹一次，
+  // 但过一分钟再打开 App 还能再报，不会被 10 分钟冷却吞掉
+  const effectiveCooldownMs = isRegionError
+    ? (parseFloat((ctx.env && ctx.env.REGION_COOLDOWN_SECONDS) || '60') || 60) * 1000
+    : cooldownMs;
+  const shouldNotify = now - (state.lastByKey[dedupeKey] || 0) > effectiveCooldownMs;
   if (shouldNotify) {
     state.lastByKey[dedupeKey] = now;
     try { ctx.notify({ title, body }); } catch (e) {}
