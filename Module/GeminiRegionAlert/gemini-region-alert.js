@@ -25,15 +25,67 @@
 //
 // 配套模块：gemini-region-alert.yaml
 // env 可选：COOLDOWN_MINUTES 通知冷却分钟数，默认 10
-//（App 启动时两条请求会同时报错，同类错误只通知一次）
+//（App 启动时多条请求会同时报错，同类错误只通知一次）
+//
+// 通知聚合：启动时 ListBots 这类次要请求可能先报一个笼统的 500，
+// 紧接着主请求才报明确的 1060 地区错误。两条都立刻通知会互相矛盾，
+// 所以笼统的 5xx / 依赖失败先压住不发，等 15 秒看有没有更明确的
+// 错误出现：有明确错误就把压住的丢弃，只通知明确的；15 秒内没有，
+// 下一条 robin 请求进来时再把压住的补发。地区错误出现后 2 分钟内
+// 的笼统 5xx 直接丢弃，不再补发。
+
+const STATE_KEY = 'gemini-region-alert:state';
+const PENDING_HOLD_MS = 15000;
+const REGION_SUPPRESS_MS = 120000;
+
+function loadState(ctx) {
+  let state = null;
+  try { state = ctx.storage.getJSON(STATE_KEY); } catch (e) {}
+  if (!state || typeof state !== 'object') {
+    state = { lastKey: null, lastAt: 0, lastRegionAt: 0, pending: null };
+  }
+  return state;
+}
+
+function saveState(ctx, state) {
+  try { ctx.storage.setJSON(STATE_KEY, state); } catch (e) {}
+}
+
+// 压住的笼统错误超过等待时间、且期间没有地区错误，就补发
+function flushPending(ctx, state, now) {
+  const pending = state.pending;
+  if (!pending) return;
+  if (state.lastRegionAt > pending.at) {
+    state.pending = null;
+    return;
+  }
+  if (now - pending.at < PENDING_HOLD_MS) return;
+  state.pending = null;
+  state.lastKey = pending.key;
+  state.lastAt = now;
+  try {
+    ctx.notify({
+      title: pending.title,
+      body: pending.body + '\n（等了 15 秒没有更明确的错误，这条先报给你）',
+    });
+  } catch (e) {}
+}
 
 export default async function (ctx) {
   if (!ctx.response) return;
   const status = ctx.response.status;
-  if (status >= 200 && status < 300) return;
-
   const url = (ctx.request && ctx.request.url) || '';
   if (!url.includes('robinfrontend-pa.googleapis.com')) return;
+
+  const now = Date.now();
+  const state = loadState(ctx);
+
+  // 正常响应不读 body，只借这次机会把压住的笼统错误补发出去
+  if (status >= 200 && status < 300) {
+    flushPending(ctx, state, now);
+    saveState(ctx, state);
+    return;
+  }
 
   let bytes;
   try {
@@ -113,27 +165,37 @@ export default async function (ctx) {
   }
 
   const snippet = isRegionError ? '' : serverSnippet();
-  const now = Date.now();
   const cooldownMs = (parseFloat((ctx.env && ctx.env.COOLDOWN_MINUTES) || '10') || 10) * 60000;
+  const body =
+    `${reason}\n触发请求：${method}，状态码 ${status}` +
+    (snippet ? `\n服务器原话：${snippet}` : '');
 
-  let last = null;
-  try { last = ctx.storage.getJSON('gemini-region-alert:last'); } catch (e) {}
-  const shouldNotify = !last || last.key !== dedupeKey || now - (last.at || 0) > cooldownMs;
-
-  try {
-    ctx.storage.setJSON('gemini-region-alert:last', { at: now, key: dedupeKey, status, code, location, method });
-  } catch (e) {}
-
-  if (shouldNotify) {
-    try {
-      ctx.notify({
-        title,
-        body:
-          `${reason}\n触发请求：${method}，状态码 ${status}` +
-          (snippet ? `\n服务器原话：${snippet}` : ''),
-      });
-    } catch (e) {}
+  // 笼统的 5xx / 依赖失败：先压住，等更明确的错误
+  const isVague = !isRegionError && status >= 500;
+  if (isVague) {
+    if (now - (state.lastRegionAt || 0) < REGION_SUPPRESS_MS) {
+      // 刚报过地区错误，这条笼统 500 是同一件事的余波，丢弃
+      state.pending = null;
+    } else if (!state.pending || state.pending.key !== dedupeKey) {
+      // 先把之前压住且已到期的补发，再压住这条
+      flushPending(ctx, state, now);
+      state.pending = { key: dedupeKey, title, body, at: now };
+    }
+    saveState(ctx, state);
+    return { body: bytes };
   }
+
+  // 明确错误（地区 / 登录 / 限流 / 其他 4xx）：丢弃压住的笼统错误，立刻通知
+  state.pending = null;
+  if (isRegionError) state.lastRegionAt = now;
+  const shouldNotify =
+    state.lastKey !== dedupeKey || now - (state.lastAt || 0) > cooldownMs;
+  if (shouldNotify) {
+    state.lastKey = dedupeKey;
+    state.lastAt = now;
+    try { ctx.notify({ title, body }); } catch (e) {}
+  }
+  saveState(ctx, state);
 
   // 原样返回响应体，App 该怎么报错还怎么报错
   return { body: bytes };
