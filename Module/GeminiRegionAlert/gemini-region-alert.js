@@ -3,7 +3,7 @@
 // 原理：Gemini App 只显示“不支持”之类的笼统提示，不说原因。
 // 原因在后端 robinfrontend-pa.googleapis.com 的错误响应体里，例如
 // "This service is not yet available in your location CN." 加错误码 1060。
-// 探索阶段：拦截 Gemini 相关域名及 *.googleapis.com 的非 200 响应，
+// 探索阶段：拦截 Gemini 相关域名及 *.googleapis.com 的 400 以上响应，
 // 解压后提取判定地区、错误码和服务器原话，发通知说明原因。
 // 先摸清 Gemini 打开时到底有哪些请求会报错、报什么，再收窄匹配范围。
 // 同一主机+方法+状态码的错误 10 分钟内只通知一次，避免刷屏。
@@ -14,7 +14,7 @@
 //   401 / 403 登录失效或权限被拒
 //   429 请求太频繁或额度受限
 //   5xx Google 服务器错误
-//   其他非 200：带状态码和服务器原话片段通知
+//   其他 4xx：带状态码和服务器原话片段通知（3xx 重定向不通知）
 // 识别不了的：
 //   “Sending when back online”这类离线提示是 App 在请求根本没通
 //   （节点不通、超时、DNS/TLS 失败）时自己显示的，服务器没有返回
@@ -88,8 +88,9 @@ export default async function (ctx) {
   const now = Date.now();
   const state = loadState(ctx);
 
-  // 正常响应不读 body，只借这次机会把压住的笼统错误补发出去
-  if (status >= 200 && status < 300) {
+  // 正常响应和重定向不读 body，只借这次机会把压住的笼统错误补发出去。
+  // 探索范围扩到 *.googleapis.com 后，3xx 是日常流量，不能当错误通知。
+  if (status < 400) {
     flushPending(ctx, state, now);
     saveState(ctx, state);
     return;
@@ -114,14 +115,25 @@ export default async function (ctx) {
   const text = data.length ? new TextDecoder('utf-8', { fatal: false }).decode(data) : '';
 
   const locMatch = text.match(/location ([A-Z]{2})\b/);
-  const codeMatch = text.match(/[(（](\d{4})[)）]/) || text.match(/\b(1060)\b/);
+  const codeMatch =
+    text.match(/AppErrorCode\s*=\s*(\d{4})/) ||
+    text.match(/[(（](1060)[)）]/);
   // 地区判定不看状态码：GetNotebookUser 等返回 400，
-  // GetUserPreferences 同一个 1060 可能以 500 出现，响应体说了算
-  const isRegionError =
-    !!locMatch ||
-    text.includes('1060') ||
+  // GetUserPreferences 同一个 1060 可能以 500 出现，响应体说了算。
+  // 但探索范围扩到 *.googleapis.com 后，不能只凭裸 1060 或
+  // 单独一个 location XX 就定性：文件名、资源 ID 里都可能有 1060，
+  // 其他 Google 服务的错误里也会出现 location US 这类字样。
+  // 必须有明确的地区不支持原话，或 location 与 1060/Bard 异常同时出现。
+  const hasRegionPhrase =
     text.includes('尚未在你所在的地区推出') ||
     /not (yet )?(available|supported) in your (location|country)/i.test(text);
+  const has1060Marker =
+    /AppErrorCode\s*=\s*1060/.test(text) || /[(（]1060[)）]/.test(text);
+  const isRegionError =
+    hasRegionPhrase ||
+    has1060Marker ||
+    (!!locMatch &&
+      (text.includes('BardStatusException') || /\b1060\b/.test(text)));
 
   // 从响应体里捞一段可读的服务器原话：JSON 错误先取 message 字段，
   // protobuf 再捞可打印片段，优先带关键词的
