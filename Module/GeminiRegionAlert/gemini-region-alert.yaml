@@ -1,10 +1,10 @@
-name: "Gemini 地区不支持原因通知"
-description: "Gemini App 报地区不支持时，拦截后端 400 响应，通知服务器判定的地区（如 location CN / 1060）"
+name: "Gemini 错误原因通知（探索版）"
+description: "探索阶段：拦截 Gemini 相关域名及 *.googleapis.com 的错误响应，通知服务器判定的地区和错误原因，摸清后再收窄范围"
 author: "Bf0rest"
 scriptings:
   - http_response:
-      name: "Gemini 地区判定通知"
-      match: "^https://robinfrontend-pa\\.googleapis\\.com/\\$rpc/"
+      name: "Gemini 错误原因通知"
+      match: "^https://([^/]+\\.googleapis\\.com|gemini\\.google\\.com|notebooklm\\.google\\.com|aistudio\\.google\\.com)/"
       script_url: "https://raw.githubusercontent.com/Bf0rest/Egern/Module/Module/GeminiRegionAlert/gemini-region-alert.js"
       update_interval: 3600
       body_required: true
@@ -13,4 +13,7 @@ scriptings:
       max_size: 1048576
 mitm:
   hostnames:
-    - "robinfrontend-pa.googleapis.com"
+    - "*.googleapis.com"
+    - "gemini.google.com"
+    - "notebooklm.google.com"
+    - "aistudio.google.com"

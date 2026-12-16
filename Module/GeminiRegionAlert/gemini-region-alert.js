@@ -3,9 +3,10 @@
 // 原理：Gemini App 只显示“不支持”之类的笼统提示，不说原因。
 // 原因在后端 robinfrontend-pa.googleapis.com 的错误响应体里，例如
 // "This service is not yet available in your location CN." 加错误码 1060。
-// 本脚本拦截 robinfrontend 所有 $rpc 请求的非 200 响应
-//（GetNotebookUser、ListConversations、GetUserPreferences 等），
+// 探索阶段：拦截 Gemini 相关域名及 *.googleapis.com 的非 200 响应，
 // 解压后提取判定地区、错误码和服务器原话，发通知说明原因。
+// 先摸清 Gemini 打开时到底有哪些请求会报错、报什么，再收窄匹配范围。
+// 同一主机+方法+状态码的错误 10 分钟内只通知一次，避免刷屏。
 //
 // 能识别的：
 //   地区不支持（location XX / 1060，状态码可能是 400 也可能是 500，
@@ -42,8 +43,9 @@ function loadState(ctx) {
   let state = null;
   try { state = ctx.storage.getJSON(STATE_KEY); } catch (e) {}
   if (!state || typeof state !== 'object') {
-    state = { lastKey: null, lastAt: 0, lastRegionAt: 0, pending: null };
+    state = { lastByKey: {}, lastRegionAt: 0, pending: null };
   }
+  if (!state.lastByKey) state.lastByKey = {};
   return state;
 }
 
@@ -61,8 +63,7 @@ function flushPending(ctx, state, now) {
   }
   if (now - pending.at < PENDING_HOLD_MS) return;
   state.pending = null;
-  state.lastKey = pending.key;
-  state.lastAt = now;
+  state.lastByKey[pending.key] = now;
   try {
     ctx.notify({
       title: pending.title,
@@ -75,7 +76,14 @@ export default async function (ctx) {
   if (!ctx.response) return;
   const status = ctx.response.status;
   const url = (ctx.request && ctx.request.url) || '';
-  if (!url.includes('robinfrontend-pa.googleapis.com')) return;
+  const hostMatch = url.match(/^https:\/\/([^/]+)\//);
+  const host = hostMatch ? hostMatch[1] : '';
+  const hostAllowed =
+    host.endsWith('.googleapis.com') ||
+    host === 'gemini.google.com' ||
+    host === 'notebooklm.google.com' ||
+    host === 'aistudio.google.com';
+  if (!hostAllowed) return;
 
   const now = Date.now();
   const state = loadState(ctx);
@@ -128,7 +136,8 @@ export default async function (ctx) {
     return pick.length > 160 ? pick.slice(0, 160) + '…' : pick;
   }
 
-  const method = url.split('/').pop().split('?')[0] || 'RobinService';
+  const method = url.split('/').pop().split('?')[0] || host;
+  const source = `${host}/${method}`;
   const location = locMatch ? locMatch[1] : null;
   const code = codeMatch ? codeMatch[1] : null;
 
@@ -138,36 +147,36 @@ export default async function (ctx) {
     reason =
       `服务器原话：This service is not yet available in your location ${location || '?'}.` +
       `\n当前 AI 节点的出口被 Google 判定为 ${location || '不支持的地区'}，换一个节点再打开 Gemini。` +
-      `具体是哪个节点看 Egern 连接记录里 robinfrontend-pa.googleapis.com 那条。`;
+      `具体是哪个节点看 Egern 连接记录里 ${host} 那条。`;
     dedupeKey = `region:${location || '?'}`;
   } else if (status === 401 || status === 403) {
-    title = `Gemini 登录或权限被拒（${status}）`;
+    title = `请求被拒：登录或权限问题（${status}）`;
     reason = '服务器拒绝了这次请求的身份，可能是登录失效或账号权限问题，重新登录 Gemini 试试。';
-    dedupeKey = `auth:${status}`;
+    dedupeKey = `auth:${source}:${status}`;
   } else if (status === 429) {
-    title = 'Gemini 请求受限（429）';
+    title = '请求受限（429）';
     reason = '服务器说请求太频繁或额度受限，等一会儿再试，或换节点排除共享出口被限流。';
-    dedupeKey = 'rate-limit';
+    dedupeKey = `rate-limit:${source}`;
   } else if (text.includes('Dependency RPC failed')) {
-    title = `Gemini 后端依赖调用失败（${status}）`;
+    title = `后端依赖调用失败（${status}）`;
     reason =
       '服务器内部依赖服务调用失败，单看这条定不了是不是地区问题。' +
       '如果同时有 1060 地区通知，以那个为准；没有就重试一次，或换节点对比。';
-    dedupeKey = `dependency:${status}`;
+    dedupeKey = `dependency:${source}:${status}`;
   } else if (status >= 500) {
-    title = `Gemini 服务器错误（${status}）`;
+    title = `服务器错误（${status}）`;
     reason = 'Google 后端返回服务器错误，稍后再试；如果反复出现，换节点对比排除出口问题。';
-    dedupeKey = `server:${status}`;
+    dedupeKey = `server:${source}:${status}`;
   } else {
-    title = `Gemini 请求失败（${status}${code ? ' / ' + code : ''}）`;
+    title = `请求失败（${status}${code ? ' / ' + code : ''}）`;
     reason = '服务器返回了非预期的错误状态，原因见下面的服务器原话。';
-    dedupeKey = `other:${status}:${code || ''}`;
+    dedupeKey = `other:${source}:${status}:${code || ''}`;
   }
 
   const snippet = isRegionError ? '' : serverSnippet();
   const cooldownMs = (parseFloat((ctx.env && ctx.env.COOLDOWN_MINUTES) || '10') || 10) * 60000;
   const body =
-    `${reason}\n触发请求：${method}，状态码 ${status}` +
+    `${reason}\n触发请求：${source}，状态码 ${status}` +
     (snippet ? `\n服务器原话：${snippet}` : '');
 
   // 笼统的 5xx / 依赖失败：先压住，等更明确的错误
@@ -188,12 +197,14 @@ export default async function (ctx) {
   // 明确错误（地区 / 登录 / 限流 / 其他 4xx）：丢弃压住的笼统错误，立刻通知
   state.pending = null;
   if (isRegionError) state.lastRegionAt = now;
-  const shouldNotify =
-    state.lastKey !== dedupeKey || now - (state.lastAt || 0) > cooldownMs;
+  if (!state.lastByKey) state.lastByKey = {};
+  const shouldNotify = now - (state.lastByKey[dedupeKey] || 0) > cooldownMs;
   if (shouldNotify) {
-    state.lastKey = dedupeKey;
-    state.lastAt = now;
+    state.lastByKey[dedupeKey] = now;
     try { ctx.notify({ title, body }); } catch (e) {}
+  }
+  for (const k of Object.keys(state.lastByKey)) {
+    if (now - state.lastByKey[k] > cooldownMs) delete state.lastByKey[k];
   }
   saveState(ctx, state);
 
