@@ -123,8 +123,17 @@ export default async function (ctx) {
     text.includes('尚未在你所在的地区推出') ||
     /not (yet )?(available|supported) in your (location|country)/i.test(text);
 
-  // 从 protobuf 里捞一段可读的服务器原话，优先带关键词的
+  // 从响应体里捞一段可读的服务器原话：JSON 错误先取 message 字段，
+  // protobuf 再捞可打印片段，优先带关键词的
   function serverSnippet() {
+    const jsonMsg = text.match(/"message"\s*:\s*"((?:[^"\\]|\\.)*)"/);
+    if (jsonMsg) {
+      let msg = jsonMsg[1];
+      try { msg = JSON.parse('"' + msg + '"'); } catch (e) {}
+      const jsonStatus = text.match(/"status"\s*:\s*"([^"]+)"/);
+      const out = jsonStatus ? `${msg} (${jsonStatus[1]})` : msg;
+      return out.length > 160 ? out.slice(0, 160) + '…' : out;
+    }
     const runs = text.match(/[\x20-\x7e]{12,}/g) || [];
     const useful = runs.filter((s) =>
       /error|exception|not |permission|denied|available|supported|quota|limit|unauthenticated|invalid/i.test(s)
