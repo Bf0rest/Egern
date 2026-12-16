@@ -1,0 +1,16 @@
+name: "Gemini 地区不支持原因通知"
+description: "Gemini App 报地区不支持时，拦截后端 400 响应，通知服务器判定的地区（如 location CN / 1060）"
+author: "Bf0rest"
+scriptings:
+  - http_response:
+      name: "Gemini 地区判定通知"
+      match: "^https://robinfrontend-pa\\.googleapis\\.com/\\$rpc/assistant\\.mobile\\.robin\\.RobinService/(GetNotebookUser|ListConversations)"
+      script_url: "https://raw.githubusercontent.com/Bf0rest/Egern/Module/Module/GeminiRegionAlert/gemini-region-alert.js"
+      update_interval: 3600
+      body_required: true
+      binary_body: true
+      timeout: 10
+      max_size: 1048576
+mitm:
+  hostnames:
+    - "robinfrontend-pa.googleapis.com"
