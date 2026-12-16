@@ -69,7 +69,10 @@ export default async function (ctx) {
     const useful = runs.filter((s) =>
       /error|exception|not |permission|denied|available|supported|quota|limit|unauthenticated|invalid/i.test(s)
     );
-    const pick = (useful[0] || runs[0] || '').trim();
+    let pick = (useful[0] || runs[0] || '').trim();
+    // protobuf 长度字节偶尔是可打印字符，会粘在原话开头，如 "dcom.google..."
+    const comIdx = pick.indexOf('com.google.');
+    if (comIdx > 0 && comIdx <= 2) pick = pick.slice(comIdx);
     return pick.length > 160 ? pick.slice(0, 160) + '…' : pick;
   }
 
