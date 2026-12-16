@@ -188,8 +188,12 @@ export default async function (ctx) {
     `${reason}\n触发请求：${source}，状态码 ${status}` +
     (snippet ? `\n服务器原话：${snippet}` : '');
 
-  // 笼统的 5xx / 依赖失败：先压住，等更明确的错误
-  const isVague = !isRegionError && status >= 500;
+  // 笼统错误先压住，等更明确的错误：
+  // - 5xx / 依赖失败，本身定不了性
+  // - 非 robinfrontend 主机的错误（如 growth-pa 的 403），
+  //   很可能是 1060 地区判定的连带结果，单独出现才值得报
+  const isVague =
+    !isRegionError && (status >= 500 || host !== 'robinfrontend-pa.googleapis.com');
   if (isVague) {
     if (now - (state.lastRegionAt || 0) < REGION_SUPPRESS_MS) {
       // 刚报过地区错误，这条笼统 500 是同一件事的余波，丢弃
