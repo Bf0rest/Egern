@@ -64,11 +64,7 @@ export default async function (ctx) {
     try {
       ctx.notify({
         title: `Gemini 不支持：出口被判 ${location}（1060）`,
-        body:
-          `服务器原话：This service is not yet available in your location ${location}.\n` +
-          `当前 AI 节点的出口被 Google 判定为 ${location}，换一个节点再打开 Gemini。` +
-          `具体是哪个节点看 Egern 连接记录里 robinfrontend-pa.googleapis.com 那条。\n` +
-          `触发请求：${method}，状态码 ${ctx.response.status}`,
+        body: `服务器原话：This service is not yet available in your location ${location}.`,
       });
     } catch (e) {}
   }
