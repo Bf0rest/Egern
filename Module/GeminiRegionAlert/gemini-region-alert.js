@@ -8,7 +8,8 @@
 // 解压后提取判定地区、错误码和服务器原话，发通知说明原因。
 //
 // 能识别的：
-//   400 地区不支持（location XX / 1060）
+//   地区不支持（location XX / 1060，状态码可能是 400 也可能是 500，
+//   同一个 BardStatusException 在不同请求上会以不同状态码出现）
 //   401 / 403 登录失效或权限被拒
 //   429 请求太频繁或额度受限
 //   5xx Google 服务器错误
@@ -54,12 +55,13 @@ export default async function (ctx) {
 
   const locMatch = text.match(/location ([A-Z]{2})\b/);
   const codeMatch = text.match(/[(（](\d{4})[)）]/) || text.match(/\b(1060)\b/);
+  // 地区判定不看状态码：GetNotebookUser 等返回 400，
+  // GetUserPreferences 同一个 1060 可能以 500 出现，响应体说了算
   const isRegionError =
-    status === 400 &&
-    (!!locMatch ||
-      text.includes('1060') ||
-      text.includes('尚未在你所在的地区推出') ||
-      /not (yet )?(available|supported) in your (location|country)/i.test(text));
+    !!locMatch ||
+    text.includes('1060') ||
+    text.includes('尚未在你所在的地区推出') ||
+    /not (yet )?(available|supported) in your (location|country)/i.test(text);
 
   // 从 protobuf 里捞一段可读的服务器原话，优先带关键词的
   function serverSnippet() {
