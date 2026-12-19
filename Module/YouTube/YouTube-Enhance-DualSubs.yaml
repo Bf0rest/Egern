@@ -1,0 +1,347 @@
+# YouTube 增强 + 双语字幕（Bf0rest 自维护拼装版，非上游官方模块）
+# 核心：gholts/surge youtube-enhance（基于 Maasea/sgmodule，Apache-2.0）
+#       脚本直指 gholts 上游 raw，上游更新自动生效
+# 字幕：DualSubs/YouTube 官方 v1.6.1（VirgilClyne），整组照搬官方 Egern yaml
+# 无原生下载。说明与冲突分析见同目录 README.md
+name: YouTube 增强 + 双语字幕（Bf0rest 拼装）
+description: 去广告、后台播放、画中画、最高 4 倍速、自动最高画质（gholts/Maasea）+ 双语字幕/歌词（DualSubs）。自维护拼装版，非任何上游官方模块；无原生下载。
+author: Bf0rest（拼装维护）；核心脚本 gholts（基于 Maasea，Apache-2.0）；字幕 DualSubs / VirgilClyne
+homepage: https://github.com/gholts/surge
+open_url: https://dualsubs.github.io/preferences/
+compat_arguments:
+  block_upload: 'true'
+  block_shorts: 'false'
+  auto_hd: 'true'
+  block_games: 'true'
+  block_vertical_live: 'false'
+  jump_ahead: 'true'
+  block_store: 'true'
+  block_ai: 'true'
+  on_the_go: 'true'
+  Type: Translate
+  Types: Translate
+  AutoCC: 'true'
+  Position: Forward
+  Vendor: Google
+  ShowOnly: 'false'
+  Storage: PersistentStore
+  LogLevel: WARN
+compat_arguments_schema:
+  block_upload:
+    name: 隐藏「上传」入口
+    description: 隐藏导航栏中的「上传」入口（gholts）
+    default_value: 'true'
+    options:
+    - 'true'
+    - 'false'
+  block_shorts:
+    name: 隐藏「Shorts」入口
+    description: 隐藏导航栏中的「Shorts」入口（gholts，上游默认关）
+    default_value: 'false'
+    options:
+    - 'true'
+    - 'false'
+  auto_hd:
+    name: 自动最高画质
+    description: 优先最高可用画质，阻止自动降低；Premium 码率需账号授权（gholts）
+    default_value: 'true'
+    options:
+    - 'true'
+    - 'false'
+  block_games:
+    name: 隐藏小游戏推荐
+    description: 隐藏 YouTube Playables 小游戏推荐（gholts）
+    default_value: 'true'
+    options:
+    - 'true'
+    - 'false'
+  block_vertical_live:
+    name: 隐藏竖屏直播推荐
+    description: 隐藏各界面中的竖屏直播推荐（gholts，上游默认关）
+    default_value: 'false'
+    options:
+    - 'true'
+    - 'false'
+  jump_ahead:
+    name: 启用 Jump Ahead
+    description: 启用原生 Jump Ahead 跳转按钮并去除推广提示（gholts）
+    default_value: 'true'
+    options:
+    - 'true'
+    - 'false'
+  block_store:
+    name: 隐藏商店和购物板块
+    description: 隐藏视频下方和频道主页中的创作者商店、购物板块（gholts）
+    default_value: 'true'
+    options:
+    - 'true'
+    - 'false'
+  block_ai:
+    name: 隐藏 AI 入口
+    description: 隐藏 Ask、AI 摘要等相关控件（gholts）
+    default_value: 'true'
+    options:
+    - 'true'
+    - 'false'
+  on_the_go:
+    name: On-the-go 控件
+    description: 界面组件可用时启用 On-the-go 控件（gholts）
+    default_value: 'true'
+    options:
+    - 'true'
+    - 'false'
+  Type:
+    name: '[字幕] 启用类型'
+    description: 'Official: 官方字幕（合成器）；Translate: 翻译字幕（翻译器）。默认 Translate：App 端带 tlang 的官方翻译字幕请求会返回 429，Translate 不走 YouTube 原生翻译（DualSubs）'
+    default_value: Translate
+    options:
+    - Official
+    - Translate
+  Types:
+    name: '[歌词] 启用类型'
+    description: 'Translate: 翻译歌词（翻译器）（DualSubs）'
+    default_value: Translate
+    options:
+    - Translate
+  AutoCC:
+    name: '[字幕] 自动显示'
+    description: 是否总是自动开启字幕显示（DualSubs）
+    default_value: 'true'
+    options:
+    - 'true'
+    - 'false'
+  Position:
+    name: '[字幕] 主语言字幕位置'
+    description: 'Forward: 上面（第一行）；Reverse: 下面（第二行）（DualSubs）'
+    default_value: Forward
+    options:
+    - Forward
+    - Reverse
+  Vendor:
+    name: '[翻译器] 服务商 API'
+    description: 'Google: Google Translate；Microsoft: Microsoft Translator（需填写 API）。更多翻译选项请使用设置面板（DualSubs）'
+    default_value: Google
+    options:
+    - Google
+    - Microsoft
+  ShowOnly:
+    name: '[翻译器] 只显示自动翻译字幕'
+    description: 是否仅显示「自动翻译」字幕，不显示源语言字幕（DualSubs）
+    default_value: 'false'
+    options:
+    - 'true'
+    - 'false'
+  Storage:
+    name: '[储存] 配置类型'
+    description: 'Argument: 插件配置优先；PersistentStore: 持久化存储优先；database: 仅使用默认配置。默认优先设置面板保存的配置，其次插件配置，最后脚本默认（DualSubs）'
+    default_value: PersistentStore
+    options:
+    - Argument
+    - PersistentStore
+    - database
+  LogLevel:
+    name: '[调试] 日志等级'
+    description: OFF/ERROR/WARN/INFO/DEBUG/ALL，低于所选等级的日志将全部输出（DualSubs）
+    default_value: WARN
+    options:
+    - 'OFF'
+    - ERROR
+    - WARN
+    - INFO
+    - DEBUG
+    - ALL
+dns: {}
+rules:
+- and:
+    match:
+    - domain_suffix:
+        match: googlevideo.com
+    - protocol:
+        match: UDP
+    policy: REJECT
+- and:
+    match:
+    - domain:
+        match: youtubei.googleapis.com
+    - protocol:
+        match: UDP
+    policy: REJECT
+- url_regex:
+    match: ^https?:\/\/([\w-]+)\.googlevideo\.com\/initplayback(\?.*oad=.+)$
+    policy: REJECT
+rewrites:
+- match: ^https:\/\/www\.youtube\.com\/(pagead|pcs)\/
+  actions:
+  - respond:
+      status: 404
+- match: ^https:\/\/s\.youtube\.com\/api\/stats\/ads
+  actions:
+  - respond:
+      status: 200
+map_locals:
+- match: ^https:\/\/dualsubs\.github\.io\/api\/YouTube(?:\?.*)?$
+  to: https://github.com/DualSubs/YouTube/releases/download/v1.6.1/DualSubs.YouTube.PreferencePanes.json
+  status_code: 200
+  headers:
+    Content-Type: application/json; charset=utf-8
+    Cache-Control: no-store
+    X-PreferencePanes-Version: 1.6.1
+scriptings:
+- http_request:
+    name: youtube.enhance.ad-break
+    match: ^https:\/\/youtubei\.googleapis\.com\/youtubei\/v1\/player\/ad_break(?:\?.*)?$
+    script_url: https://raw.githubusercontent.com/gholts/surge/main/scripts/youtube/request.js
+- http_response:
+    name: youtube.enhance.response
+    match: ^https:\/\/youtubei\.googleapis\.com\/youtubei\/v1\/(?:navigation\/resolve_url|browse|next|player|search|reel\/reel_watch_sequence|guide|account\/get_setting|get_watch)(?:\?.*)?$
+    script_url: https://raw.githubusercontent.com/gholts/surge/main/scripts/youtube/response.js
+    env:
+      _compat.$argument: blockUpload={{{block_upload}}}&blockShorts={{{block_shorts}}}&blockGames={{{block_games}}}&blockVerticalLive={{{block_vertical_live}}}&jumpAhead={{{jump_ahead}}}&autoHd={{{auto_hd}}}&blockStore={{{block_store}}}&blockAi={{{block_ai}}}&onTheGo={{{on_the_go}}}
+    max_size: 8388608
+    body_required: true
+    binary_body: true
+- http_response:
+    name: youtube.enhance.key
+    match: ^https:\/\/youtubei\.googleapis\.com\/youtubei\/v1\/(?:config|log_event)(?:\?.*)?$
+    script_url: https://raw.githubusercontent.com/gholts/surge/main/scripts/youtube/key.js
+    max_size: 4194304
+    body_required: true
+    binary_body: true
+- http_response:
+    name: youtube.enhance.ump
+    match: ^https?:\/\/[\w-]+\.googlevideo\.com\/initplayback(?!(?!.*[?&](?:rn|ack)=)(?=.*[?&]owc=(?:1|yes)(?:&|$))(?=.*[?&]pai=0(?:&|$)).*[?&]pvi=0(?:&|$))(?:\?.*)?$
+    script_url: https://raw.githubusercontent.com/gholts/surge/main/scripts/youtube/ump.js
+    env:
+      _compat.$argument: blockGames={{{block_games}}}&blockVerticalLive={{{block_vertical_live}}}&jumpAhead={{{jump_ahead}}}&autoHd={{{auto_hd}}}&blockStore={{{block_store}}}&blockAi={{{block_ai}}}&onTheGo={{{on_the_go}}}
+    max_size: 8388608
+    body_required: true
+    binary_body: true
+- http_request:
+    name: youtube.enhance.init
+    match: ^https?:\/\/[\w-]+\.googlevideo\.com\/initplayback(?!(?!.*[?&](?:rn|ack)=)(?=.*[?&]owc=(?:1|yes)(?:&|$))(?=.*[?&]pai=0(?:&|$)).*[?&]pvi=0(?:&|$))(?:\?.*)?$
+    script_url: https://raw.githubusercontent.com/gholts/surge/main/scripts/youtube/request.js
+    env:
+      _compat.$argument: autoHd={{{auto_hd}}}
+    max_size: 1048576
+    body_required: true
+    binary_body: true
+- http_request:
+    name: youtube.enhance.auto-hd
+    match: ^https?:\/\/[\w-]+\.googlevideo\.com\/videoplayback(?:\?.*)?$
+    script_url: https://raw.githubusercontent.com/gholts/surge/main/scripts/youtube/request.js
+    env:
+      _compat.$argument: autoHd={{{auto_hd}}}
+    max_size: 1048576
+    body_required: true
+    binary_body: true
+- http_request:
+    name: youtube.enhance.log-event
+    match: ^https:\/\/youtubei\.googleapis\.com\/youtubei\/v1\/log_event(?:\?.*)?$
+    script_url: https://raw.githubusercontent.com/gholts/surge/main/scripts/youtube/request.js
+- http_request:
+    name: PreferencePanes.API
+    match: ^https:\/\/dualsubs\.github\.io\/api\/(?:get|set|delete)(?:\?.*)?$
+    script_url: https://github.com/NSNanoCat/PreferencePanes/releases/latest/download/api.js
+    max_size: 65536
+    body_required: true
+- http_request:
+    name: 🍿️ DualSubs.YouTube.Player.request.json
+    match: ^https?:\/\/(www|m|tv)\.youtube\.com\/youtubei\/v1\/player(\?.+)?$
+    script_url: https://github.com/DualSubs/YouTube/releases/download/v1.6.1/request.bundle.js
+    env:
+      _compat.$argument: Type="{{{Type}}}"&Types="{{{Types}}}"&AutoCC="{{{AutoCC}}}"&Position="{{{Position}}}"&Vendor="{{{Vendor}}}"&ShowOnly="{{{ShowOnly}}}"&Storage="{{{Storage}}}"&LogLevel="{{{LogLevel}}}"
+    body_required: true
+- http_response:
+    name: 🍿️ DualSubs.YouTube.Player.response.json
+    match: ^https?:\/\/(www|m|tv)\.youtube\.com\/youtubei\/v1\/player(\?.+)?$
+    script_url: https://github.com/DualSubs/YouTube/releases/download/v1.6.1/response.bundle.js
+    env:
+      _compat.$argument: Type="{{{Type}}}"&Types="{{{Types}}}"&AutoCC="{{{AutoCC}}}"&Position="{{{Position}}}"&Vendor="{{{Vendor}}}"&ShowOnly="{{{ShowOnly}}}"&Storage="{{{Storage}}}"&LogLevel="{{{LogLevel}}}"
+    body_required: true
+- http_request:
+    name: 🍿️ DualSubs.YouTube.Player.request.proto
+    match: ^https?:\/\/youtubei\.googleapis\.com\/youtubei\/v1\/player(\?.+)?$
+    script_url: https://github.com/DualSubs/YouTube/releases/download/v1.6.1/request.bundle.js
+    env:
+      _compat.$argument: Type="{{{Type}}}"&Types="{{{Types}}}"&AutoCC="{{{AutoCC}}}"&Position="{{{Position}}}"&Vendor="{{{Vendor}}}"&ShowOnly="{{{ShowOnly}}}"&Storage="{{{Storage}}}"&LogLevel="{{{LogLevel}}}"
+    body_required: true
+    binary_body: true
+- http_response:
+    name: 🍿️ DualSubs.YouTube.Player.response.proto
+    match: ^https?:\/\/youtubei\.googleapis\.com\/youtubei\/v1\/player(\?.+)?$
+    script_url: https://github.com/DualSubs/YouTube/releases/download/v1.6.1/response.bundle.js
+    env:
+      _compat.$argument: Type="{{{Type}}}"&Types="{{{Types}}}"&AutoCC="{{{AutoCC}}}"&Position="{{{Position}}}"&Vendor="{{{Vendor}}}"&ShowOnly="{{{ShowOnly}}}"&Storage="{{{Storage}}}"&LogLevel="{{{LogLevel}}}"
+    body_required: true
+    binary_body: true
+- http_response:
+    name: 🍿️ DualSubs.YouTube.GetWatch.response.proto
+    match: ^https?:\/\/youtubei\.googleapis\.com\/youtubei\/v1\/get_watch(\?.+)?$
+    script_url: https://github.com/DualSubs/YouTube/releases/download/v1.6.1/response.bundle.js
+    env:
+      _compat.$argument: Type="{{{Type}}}"&Types="{{{Types}}}"&AutoCC="{{{AutoCC}}}"&Position="{{{Position}}}"&Vendor="{{{Vendor}}}"&ShowOnly="{{{ShowOnly}}}"&Storage="{{{Storage}}}"&LogLevel="{{{LogLevel}}}"
+    body_required: true
+    binary_body: true
+- http_request:
+    name: 🍿️ DualSubs.YouTube.TimedText.request
+    match: ^https?:\/\/(www|m)\.youtube\.com\/api\/timedtext(\?.+)?$
+    script_url: https://github.com/DualSubs/YouTube/releases/download/v1.6.1/request.bundle.js
+    env:
+      _compat.$argument: Type="{{{Type}}}"&Types="{{{Types}}}"&AutoCC="{{{AutoCC}}}"&Position="{{{Position}}}"&Vendor="{{{Vendor}}}"&ShowOnly="{{{ShowOnly}}}"&Storage="{{{Storage}}}"&LogLevel="{{{LogLevel}}}"
+- http_response:
+    name: 🍿️ DualSubs.YouTube.Composite.TimedText.response
+    match: ^https?:\/\/(www|m)\.youtube\.com\/api\/timedtext\?(.*)subtype=(Official|External)
+    script_url: https://github.com/DualSubs/Universal/releases/latest/download/Composite.Subtitles.response.bundle.js
+    env:
+      _compat.$argument: Type="{{{Type}}}"&Types="{{{Types}}}"&AutoCC="{{{AutoCC}}}"&Position="{{{Position}}}"&Vendor="{{{Vendor}}}"&ShowOnly="{{{ShowOnly}}}"&Storage="{{{Storage}}}"&LogLevel="{{{LogLevel}}}"
+    body_required: true
+- http_response:
+    name: 🍿️ DualSubs.YouTube.Translate.TimedText.response
+    match: ^https?:\/\/(www|m)\.youtube\.com\/api\/timedtext\?(.*)subtype=Translate
+    script_url: https://github.com/DualSubs/Universal/releases/latest/download/Translate.response.bundle.js
+    env:
+      _compat.$argument: Type="{{{Type}}}"&Types="{{{Types}}}"&AutoCC="{{{AutoCC}}}"&Position="{{{Position}}}"&Vendor="{{{Vendor}}}"&ShowOnly="{{{ShowOnly}}}"&Storage="{{{Storage}}}"&LogLevel="{{{LogLevel}}}"
+    body_required: true
+- http_request:
+    name: 🍿️ DualSubs.YouTubeMusic.Browse.request.json
+    match: ^https?:\/\/music\.youtube\.com\/youtubei\/v1\/browse(\?.+)?$
+    script_url: https://github.com/DualSubs/YouTube/releases/download/v1.6.1/request.bundle.js
+    env:
+      _compat.$argument: Type="{{{Type}}}"&Types="{{{Types}}}"&AutoCC="{{{AutoCC}}}"&Position="{{{Position}}}"&Vendor="{{{Vendor}}}"&ShowOnly="{{{ShowOnly}}}"&Storage="{{{Storage}}}"&LogLevel="{{{LogLevel}}}"
+    body_required: true
+- http_request:
+    name: 🍿️ DualSubs.YouTube.Browse.request.proto
+    match: ^https?:\/\/youtubei\.googleapis\.com\/youtubei\/v1\/browse(\?.+)?$
+    script_url: https://github.com/DualSubs/YouTube/releases/download/v1.6.1/request.bundle.js
+    env:
+      _compat.$argument: Type="{{{Type}}}"&Types="{{{Types}}}"&AutoCC="{{{AutoCC}}}"&Position="{{{Position}}}"&Vendor="{{{Vendor}}}"&ShowOnly="{{{ShowOnly}}}"&Storage="{{{Storage}}}"&LogLevel="{{{LogLevel}}}"
+    body_required: true
+    binary_body: true
+- http_response:
+    name: 🍿️ DualSubs.YouTubeMusic.Translate.Lyrics.response.json
+    match: ^https?:\/\/music\.youtube\.com\/youtubei\/v1\/browse\?(.*)subtype=Translate
+    script_url: https://github.com/DualSubs/Universal/releases/latest/download/Translate.response.bundle.js
+    env:
+      _compat.$argument: Type="{{{Type}}}"&Types="{{{Types}}}"&AutoCC="{{{AutoCC}}}"&Position="{{{Position}}}"&Vendor="{{{Vendor}}}"&ShowOnly="{{{ShowOnly}}}"&Storage="{{{Storage}}}"&LogLevel="{{{LogLevel}}}"
+    body_required: true
+- http_response:
+    name: 🍿️ DualSubs.YouTubeMusic.Translate.Lyrics.response.proto
+    match: ^https?:\/\/youtubei\.googleapis\.com\/youtubei\/v1\/browse\?(.*)subtype=Translate
+    script_url: https://github.com/DualSubs/Universal/releases/latest/download/Translate.response.bundle.js
+    env:
+      _compat.$argument: Type="{{{Type}}}"&Types="{{{Types}}}"&AutoCC="{{{AutoCC}}}"&Position="{{{Position}}}"&Vendor="{{{Vendor}}}"&ShowOnly="{{{ShowOnly}}}"&Storage="{{{Storage}}}"&LogLevel="{{{LogLevel}}}"
+    body_required: true
+    binary_body: true
+mitm:
+  hostnames:
+    includes:
+    - dualsubs.github.io
+    - www.youtube.com
+    - m.youtube.com
+    - tv.youtube.com
+    - music.youtube.com
+    - s.youtube.com
+    - youtubei.googleapis.com
+    - '*.googlevideo.com'
+    excludes:
+    - redirector*.googlevideo.com
