@@ -6,7 +6,7 @@
 
 | 部分 | 上游 | 拼法 |
 | --- | --- | --- |
-| 去广告 / 后台 / 画中画 / 4 倍速 / 自动画质 / 界面开关 | [gholts/surge](https://github.com/gholts/surge) `youtube-enhance.sgmodule`（基于 [Maasea/sgmodule](https://github.com/Maasea/sgmodule)，Apache-2.0） | scriptings 照 Surge 版逐条翻译，`script_url` 直指 gholts 上游 raw（request/response/key/ump.js），不复制脚本代码，上游更新自动生效 |
+| 去广告 / 后台 / 画中画 / 4 倍速 / 自动画质 / 界面开关 | [gholts/surge](https://github.com/gholts/surge) `youtube-enhance.sgmodule`（基于 [Maasea/sgmodule](https://github.com/Maasea/sgmodule)，Apache-2.0） | scriptings 照 Surge 版逐条翻译；四个脚本原样入库在 `scripts/`，仅把裸 `$done()` / `$done(undefined)` 改成 `$done({})`——Surge 里裸 `$done()` 是放行，Egern 兼容层会中止请求（真机日志实证，log_event 首当其冲）。上游更新靠每周监控发现后重新同步 |
 | 双语字幕 / 歌词 / 设置面板 | [DualSubs/YouTube](https://github.com/DualSubs/YouTube) 官方 Egern yaml v1.6.1（VirgilClyne） | scriptings 整组照搬官方，含 PreferencePanes 的 map_local 与 open_url；资源钉在 v1.6.1 |
 | UDP REJECT 两条 | Egern 惯用写法 | Egern 没有 Surge 的 QUIC 开关，靠拒绝 googlevideo / youtubei 的 UDP 逼 App 走 TCP，MitM 才挂得上 |
 
@@ -37,6 +37,8 @@ gholts 与 DualSubs 在以下接口同时挂了脚本，Egern 里同阶段多脚
 | `log_event` / `config` | key 脚本抓 onesie 密钥；log-event 请求删 hot-hash 头 | 无 | 无重叠 |
 
 另外两组脚本都用持久化存储：gholts 用 `YouTubeConfig` / `YouTubeQuality` 键，DualSubs 用自己的键名，命名不撞。
+
+合并前须把 yaml 里 7 条 `script_url` 从 `Module` 分支切到 `main`，否则删分支后脚本链接断。
 
 ## 真机测试清单
 
