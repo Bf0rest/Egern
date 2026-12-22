@@ -1,0 +1,7 @@
+# Apple 智能中继域名，引用时 policy 给 AI
+domain_suffix_set:
+  - apple-relay.apple.com
+  - apple-relay.cloudflare.com
+  - apple-relay.fastly-edge.com
+domain_set:
+  - cp4.cloudflare.com
