@@ -1,0 +1,47 @@
+name: "美团外卖去开屏广告"
+description: "仅去除开屏广告"
+author: "Bf0rest"
+homepage: "https://github.com/Bf0rest/Egern"
+icon: "https://raw.githubusercontent.com/DeerFishSheep/icons/main/%E5%BA%94%E7%94%A8%E5%9B%BE%E6%A0%87/%E7%BE%8E%E5%9B%A2%E5%A4%96%E5%8D%96.png"
+open_url: "https://apps.apple.com/app/id737310995"
+
+# 上游与机制来源：
+# - your98k/Rule-Hub 美团外卖 Stash 覆写 v1.2.0（2026-12-05 真机实测）：
+#   开屏为一张全屏图（p0/p1/p2/img.meituan.net，@1284w）；
+#   reject-img / 404 留白底容器加倒计时，302 到不可解析域名使素材
+#   拉取硬失败，App 不显示广告容器；隧道控制面走裸 IP 拉取
+#   shark-wm 端点，域名规则拦不到，必须按 IP 封 fetch 接口。
+# - blockHTTPDNS（作者可莉、VirgilClyne，收录于 fmz200/wool_scripts）：
+#   fetch 裸 IP 的 URL-REGEX 规则与美团 HTTPDNS 域名规则源自该模块。
+# - fmz200/wool_scripts「美团 & 美团外卖」（作者奶思）：上一版模块的
+#   上游来源，极简版已不保留其应用内广告规则。
+# - 图标：DeerFishSheep/icons 美团外卖图标。
+#
+# 实测结论（2026-12-07）：清缓存后连开多次无开屏空位，
+# QUIC 保持 Egern 默认即可，无需全局 block_quic。
+
+rules:
+  - url_regex:
+      match: "^http:\\/\\/103\\.37\\.155\\.60\\/fetch"
+      policy: REJECT
+  - domain:
+      match: "httpdns.meituan.com"
+      policy: REJECT
+  - domain:
+      match: "httpdnsmultiapi.meituan.com"
+      policy: REJECT
+  - domain:
+      match: "httpdnsmultiapivip.meituan.com"
+      policy: REJECT
+
+url_rewrites:
+  - match: "^https?://(p0|p1|p2|img)\\.meituan\\.net/.*@1284w_1l"
+    location: "http://null.invalid/blank.png"
+    status_code: 302
+
+mitm:
+  hostnames:
+    - "img.meituan.net"
+    - "p0.meituan.net"
+    - "p1.meituan.net"
+    - "p2.meituan.net"
