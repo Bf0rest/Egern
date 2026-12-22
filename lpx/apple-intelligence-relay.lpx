@@ -1,0 +1,11 @@
+#!name=Apple 智能中继分流
+#!desc=Apple 智能中继域名走 AI 策略，避免随 FINAL 出口漂移。策略组名不是 AI 的改规则里的 AI。
+#!author=Bf0rest
+#!tag=AI
+#!system=ios
+
+[Rule]
+DOMAIN-SUFFIX,apple-relay.apple.com,AI
+DOMAIN-SUFFIX,apple-relay.cloudflare.com,AI
+DOMAIN-SUFFIX,apple-relay.fastly-edge.com,AI
+DOMAIN,cp4.cloudflare.com,AI

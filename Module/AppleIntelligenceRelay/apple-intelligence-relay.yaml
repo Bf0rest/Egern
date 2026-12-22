@@ -1,0 +1,16 @@
+name: "Apple 智能中继分流"
+description: "Apple 智能中继域名走 AI 策略，避免随 FINAL 出口漂移。策略组名不是 AI 的改 policy 值。"
+author: "Bf0rest"
+rules:
+  - domain_suffix:
+      match: apple-relay.apple.com
+      policy: AI
+  - domain_suffix:
+      match: apple-relay.cloudflare.com
+      policy: AI
+  - domain_suffix:
+      match: apple-relay.fastly-edge.com
+      policy: AI
+  - domain:
+      match: cp4.cloudflare.com
+      policy: AI
