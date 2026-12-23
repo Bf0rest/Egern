@@ -1,5 +1,5 @@
 name: "HTTPDNS拦截器"
-description: "拦截常见的HTTPDNS服务，以确保这些请求都能够在Loon的DNS框架下工作。"
+description: "拦截常见的HTTPDNS服务"
 author: "可莉🅥, VirgilClyne"
 homepage: "https://github.com/luestr/ProxyResource/blob/main/README.md"
 icon: "https://raw.githubusercontent.com/luestr/IconResource/main/Other_icon/120px/HTTPDNS.png"
