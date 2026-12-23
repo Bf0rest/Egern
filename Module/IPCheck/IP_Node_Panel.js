@@ -120,8 +120,9 @@ async function main(ctx) {
         }
       } catch (e) {}
     }));
+    let sectioned = false;
     if (!matched && measured.length) {
-      // 所点 IP 是本地回落，面板主体无效。正确答案就在组实测里：
+      // 所点 IP 与组实测不一致，面板主体无效。正确答案就在组实测里：
       // 按组分段显示各组出口的完整信息，不猜你点的是哪个
       const sections = {};
       sections['说明'] = '所点 IP（' + ip + '）与各组实测出口均不一致，以下为各组实测';
@@ -140,9 +141,9 @@ async function main(ctx) {
         }
       }
       body = sections;
-      matched = measured[0];
+      sectioned = true;
     }
-    if (!matched && measured.length) {
+    if (sectioned) {
       // 已按组分段显示，纯净度在各段内
     } else if (matched && typeof matched.data.fraudScore === 'number') {
       const score = matched.data.fraudScore;
