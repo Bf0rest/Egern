@@ -52,55 +52,60 @@ async function main(ctx) {
     };
   }
 
-  let info = null;
-  try {
-    const fields = 'status,country,countryCode,regionName,city,zip,lat,lon,timezone,offset,isp,org,as,asname,reverse,mobile,proxy,hosting,query';
-    const r = await ctx.http.get(
-      'http://ip-api.com/json/' + encodeURIComponent(ip) + '?lang=zh-CN&fields=' + fields,
-      { policy: 'DIRECT', timeout: 6000 }
-    );
-    if (r && r.status === 200) info = await r.json();
-  } catch (e) {}
+  async function fetchInfo(target) {
+    try {
+      const fields = 'status,country,countryCode,regionName,city,zip,lat,lon,timezone,offset,isp,org,as,asname,reverse,mobile,proxy,hosting,query';
+      const r = await ctx.http.get(
+        'http://ip-api.com/json/' + encodeURIComponent(target) + '?lang=zh-CN&fields=' + fields,
+        { policy: 'DIRECT', timeout: 6000 }
+      );
+      if (r && r.status === 200) return await r.json();
+    } catch (e) {}
+    return null;
+  }
+
+  function buildBody(target, info, local) {
+    const body = {};
+    body['IP地址'] = target;
+    const code = (info && info.countryCode) || (local && local.country) || '';
+    if (info && info.status === 'success') {
+      const parts = [flagOf(code) + (info.country || countryName(code))];
+      if (info.regionName && info.regionName !== info.country) parts.push(info.regionName);
+      if (info.city && info.city !== info.regionName) parts.push(info.city);
+      body['出口'] = parts.join(' · ');
+      body['互联网服务提供商'] = info.org || info.isp || '未知';
+      if (info.as) body['网络编号'] = info.as;
+      const types = [];
+      if (info.hosting) types.push('机房IP（云服务器）');
+      if (info.proxy) types.push('代理IP（被标记为代理出口）');
+      if (info.mobile) types.push('移动网络IP');
+      body['IP类型'] = types.length ? types.join('、') : '普通IP（未被标记为代理或机房）';
+    } else if (local && local.country) {
+      body['出口'] = flagOf(local.country) + countryName(local.country);
+      if (local.organization) body['互联网服务提供商'] = local.organization;
+      if (local.asn) body['网络编号'] = 'AS' + local.asn;
+    }
+    if (info && info.countryCode && local && local.country) {
+      body['地理判定'] = '在线库：' + countryName(info.countryCode, info.country)
+        + ' / 本地库：' + countryName(local.country);
+    }
+    if (info && info.reverse) body['服务器域名'] = info.reverse;
+    return body;
+  }
+
+  let info = await fetchInfo(ip);
   if (!info || info.status !== 'success') {
     try { info = await ctx.response.json(); } catch (e) {}
   }
-
   let local = null;
   try { local = ctx.lookupIP(ip); } catch (e) {}
-
-  const body = {};
-  body['IP地址'] = ip;
-
-  const code = (info && info.countryCode) || (local && local.country) || '';
-  if (info && info.status === 'success') {
-    const parts = [flagOf(code) + (info.country || countryName(code))];
-    if (info.regionName && info.regionName !== info.country) parts.push(info.regionName);
-    if (info.city && info.city !== info.regionName) parts.push(info.city);
-    body['出口'] = parts.join(' · ');
-    body['互联网服务提供商'] = info.org || info.isp || '未知';
-    if (info.as) body['网络编号'] = info.as;
-    const types = [];
-    if (info.hosting) types.push('机房IP（云服务器）');
-    if (info.proxy) types.push('代理IP（被标记为代理出口）');
-    if (info.mobile) types.push('移动网络IP');
-    body['IP类型'] = types.length ? types.join('、') : '普通IP（未被标记为代理或机房）';
-  } else if (local && local.country) {
-    body['出口'] = flagOf(local.country) + countryName(local.country);
-    if (local.organization) body['互联网服务提供商'] = local.organization;
-    if (local.asn) body['网络编号'] = 'AS' + local.asn;
-  }
-
-  if (info && info.countryCode && local && local.country) {
-    body['地理判定'] = '在线库：' + countryName(info.countryCode, info.country)
-      + ' / 本地库：' + countryName(local.country);
-  }
-
-  if (info && info.reverse) body['服务器域名'] = info.reverse;
+  let body = buildBody(ip, info, local);
 
   const groups = String((ctx.env && ctx.env.GROUPS) || '')
     .split(/[,，、;；\n]+/).map((x) => x.trim()).filter(Boolean).slice(0, 8);
   if (groups.length) {
     const tiers = [[15,'优质'],[25,'良好'],[40,'普通'],[50,'低危'],[70,'中危'],[100,'高危']];
+    const tierOf = (s) => (tiers.find(([max]) => s <= max) || [0,'高危'])[1];
     let matched = null;
     const measured = [];
     await Promise.all(groups.map(async (g) => {
@@ -115,16 +120,26 @@ async function main(ctx) {
         }
       } catch (e) {}
     }));
+    if (!matched && measured.length === 1) {
+      // 所点 IP 与唯一实测组出口不一致（常见于 Egern 没测出出口、${ip} 回落本地地址）：
+      // 整张面板改按组实测出口显示，并注明
+      const m = measured[0];
+      const mInfo = await fetchInfo(m.data.ip);
+      let mLocal = null;
+      try { mLocal = ctx.lookupIP(m.data.ip); } catch (e) {}
+      body = buildBody(m.data.ip, mInfo, mLocal);
+      body['说明'] = '所点 IP（' + ip + '）与组实测出口不一致，以下按「' + m.group + '」实测出口显示';
+      matched = m;
+    }
     if (matched && typeof matched.data.fraudScore === 'number') {
       const score = matched.data.fraudScore;
-      const tier = (tiers.find(([max]) => score <= max) || [0,'高危'])[1];
-      body['纯净度'] = score + '（' + tier + '，经「' + matched.group + '」实测）';
+      body['纯净度'] = score + '（' + tierOf(score) + '，经「' + matched.group + '」实测）';
       body['网络属性'] = (matched.data.isResidential ? '住宅' : '机房')
         + ' · ' + (matched.data.isBroadcast ? '广播' : '原生');
     } else if (measured.length) {
       body['纯净度'] = '未对上，所点 IP 与组实测出口不一致。组实测：' + measured.map((m) => {
         const s = m.data.fraudScore;
-        const t = typeof s === 'number' ? '，纯净度 ' + s + '（' + (tiers.find(([max]) => s <= max) || [0,'高危'])[1] + '）' : '';
+        const t = typeof s === 'number' ? '，纯净度 ' + s + '（' + tierOf(s) + '）' : '';
         return '「' + m.group + '」出口 ' + m.data.ip + t;
       }).join('；');
     } else {
