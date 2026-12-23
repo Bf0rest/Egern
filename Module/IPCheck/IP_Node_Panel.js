@@ -102,12 +102,16 @@ async function main(ctx) {
   if (groups.length) {
     const tiers = [[15,'优质'],[25,'良好'],[40,'普通'],[50,'低危'],[70,'中危'],[100,'高危']];
     let matched = null;
+    const measured = [];
     await Promise.all(groups.map(async (g) => {
       try {
         const r = await ctx.http.get('https://my.ippure.com/v1/info', { policy: g, timeout: 6000 });
         if (r && r.status === 200) {
           const d = await r.json();
-          if (d && d.ip === ip && !matched) matched = { group: g, data: d };
+          if (d && d.ip) {
+            measured.push({ group: g, data: d });
+            if (d.ip === ip && !matched) matched = { group: g, data: d };
+          }
         }
       } catch (e) {}
     }));
@@ -117,8 +121,14 @@ async function main(ctx) {
       body['纯净度'] = score + '（' + tier + '，经「' + matched.group + '」实测）';
       body['网络属性'] = (matched.data.isResidential ? '住宅' : '机房')
         + ' · ' + (matched.data.isBroadcast ? '广播' : '原生');
+    } else if (measured.length) {
+      body['纯净度'] = '未对上，所点 IP 与组实测出口不一致。组实测：' + measured.map((m) => {
+        const s = m.data.fraudScore;
+        const t = typeof s === 'number' ? '，纯净度 ' + s + '（' + (tiers.find(([max]) => s <= max) || [0,'高危'])[1] + '）' : '';
+        return '「' + m.group + '」出口 ' + m.data.ip + t;
+      }).join('；');
     } else {
-      body['纯净度'] = '未对上（参数里的策略组实测出口与所点 IP 不一致，未采用）';
+      body['纯净度'] = '未测到（参数里的策略组请求 IPPure 失败）';
     }
   }
 
