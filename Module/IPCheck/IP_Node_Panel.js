@@ -120,6 +120,18 @@ async function main(ctx) {
         }
       } catch (e) {}
     }));
+    if (!matched && measured.length) {
+      // 查直连出口：所点 IP 若与直连一致，说明 Egern 没测出所点出口、${ip} 回落了本地地址
+      try {
+        const dr = await ctx.http.get('https://my.ippure.com/v1/info', { policy: 'DIRECT', timeout: 6000 });
+        if (dr && dr.status === 200) {
+          const dd = await dr.json();
+          if (dd && dd.ip === ip) {
+            body['说明'] = '所点 IP 与直连出口一致，Egern 未测出所点对象的出口，上面查的是本地地址';
+          }
+        }
+      } catch (e) {}
+    }
     if (!matched && measured.length === 1) {
       // 所点 IP 与唯一实测组出口不一致（常见于 Egern 没测出出口、${ip} 回落本地地址）：
       // 整张面板改按组实测出口显示，并注明
