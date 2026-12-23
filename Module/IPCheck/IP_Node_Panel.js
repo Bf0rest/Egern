@@ -46,9 +46,16 @@ async function main(ctx) {
   } catch (e) {}
 
   if (!ip || ip.includes('${')) {
+    // URL 没带 IP：Egern 的面板请求本身经所点策略发出，响应 query 即真实出口
+    try {
+      const resp = await ctx.response.json();
+      if (resp && resp.query) ip = resp.query;
+    } catch (e) {}
+  }
+  if (!ip) {
     return {
       headers: { 'Content-Type': 'application/json; charset=utf-8' },
-      body: { '当前所点': '没读到出口 IP\nIP 信息 URL 需显式填 http://ip-api.com/json/${ip}' },
+      body: { '当前所点': '没读到出口 IP\nIP 信息 URL 填 http://ip-api.com/json/?lang=zh-CN 即可' },
     };
   }
 
