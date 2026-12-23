@@ -120,22 +120,11 @@ async function main(ctx) {
         }
       } catch (e) {}
     }));
-    let tappedIsLocal = false;
     if (!matched && measured.length) {
-      // 查直连出口：所点 IP 若与直连一致，说明 Egern 没测出所点出口、${ip} 回落了本地地址
-      try {
-        const dr = await ctx.http.get('https://my.ippure.com/v1/info', { policy: 'DIRECT', timeout: 6000 });
-        if (dr && dr.status === 200) {
-          const dd = await dr.json();
-          if (dd && dd.ip === ip) tappedIsLocal = true;
-        }
-      } catch (e) {}
-    }
-    if (!matched && tappedIsLocal && measured.length) {
       // 所点 IP 是本地回落，面板主体无效。正确答案就在组实测里：
       // 按组分段显示各组出口的完整信息，不猜你点的是哪个
       const sections = {};
-      sections['说明'] = '所点 IP（' + ip + '）是本地地址，Egern 未测出所点对象的出口，以下为各组实测';
+      sections['说明'] = '所点 IP（' + ip + '）与各组实测出口均不一致，以下为各组实测';
       for (const m of measured) {
         const mInfo = await fetchInfo(m.data.ip);
         let mLocal = null;
@@ -153,7 +142,7 @@ async function main(ctx) {
       body = sections;
       matched = measured[0];
     }
-    if (tappedIsLocal && measured.length) {
+    if (!matched && measured.length) {
       // 已按组分段显示，纯净度在各段内
     } else if (matched && typeof matched.data.fraudScore === 'number') {
       const score = matched.data.fraudScore;
