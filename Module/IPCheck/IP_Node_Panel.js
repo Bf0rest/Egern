@@ -1,7 +1,37 @@
 // IP Check 所点节点版：点哪个策略组/节点，就看哪个的出口
-// IP 信息 URL 填 http://ip-api.com/json/${ip}，Egern 把所点对象的出口 IP 填进 URL
-// 本脚本从请求 URL 读出该 IP，再查 ip-api 全字段 + 本地 GeoIP 库互校
-// 纯净度：IPPure 只认请求自己的出口；参数填策略组名，逐组实测，出口与所点 IP 一致才采用
+// 需将 Egern「IP 信息 URL」显式设为 http://ip-api.com/json/${ip}?lang=zh-CN&nc=1（留空会走原生面板）
+// 策略组识别：① ${ip} 精确匹配 ② 对比 ctx.storage 唯一/收敛/粘性变化 ③ 同入口连点沿用；未命中仅展示入口信息与提示
+// 纯净度：优先经策略组查 my.ippure.com（钉 v4），失败自动回退双栈竞速（cloudflare.com / api64.ipify.org）
+
+// ==================== 1. CONFIG & TEXT ====================
+
+const __IPAPI_FIELDS = 'status,country,countryCode,regionName,city,zip,lat,lon,timezone,offset,isp,org,as,asname,reverse,mobile,proxy,hosting,query';
+
+const __NO_CACHE_HEADERS = {
+  'Content-Type': 'application/json; charset=utf-8',
+  'Cache-Control': 'no-store, no-cache, must-revalidate, max-age=0',
+  'Pragma': 'no-cache',
+  'Expires': '0',
+};
+
+const __KV_KEY = 'ipcheck_groups';
+const __KV_TTL = 24 * 3600 * 1000;
+const __KV_LAST_TTL = 24 * 3600 * 1000;
+const __KV_URLIPS_MAX = 5;
+const __KV_MAX = 16;
+
+const TEXT = {
+  purityIpv6: '仅支持IPV4评分',
+  purityFailed: '未测得',
+  unmatchedTip: '请先切换至目标节点，并确认所在策略组已填入模块变量',
+  missingIpPlain: '没读到出口 IP\n请将 IP 信息 URL 设为 http://ip-api.com/json/${ip}?lang=zh-CN&nc=1',
+  missingIpEntry: '没读到节点 IP',
+  probeFailedPrefix: '出口探测失败',
+  typeHosting: '机房IP（云服务器）',
+  typeProxy: '代理IP（被标记为代理出口）',
+  typeMobile: '移动网络IP',
+  typeNormal: '普通IP（未被标记为代理或机房）',
+};
 
 const COUNTRY_ZH = {
   US: '美国', JP: '日本', HK: '香港', TW: '台湾', SG: '新加坡', KR: '韩国',
@@ -10,7 +40,21 @@ const COUNTRY_ZH = {
   IN: '印度', BR: '巴西', RU: '俄罗斯', TR: '土耳其', AE: '阿联酋', MY: '马来西亚',
   TH: '泰国', VN: '越南', PH: '菲律宾', ID: '印度尼西亚', NZ: '新西兰', PL: '波兰',
   FI: '芬兰', NO: '挪威', DK: '丹麦', IE: '爱尔兰', AT: '奥地利', BE: '比利时',
+  NG: '尼日利亚',
 };
+
+const TIERS = [[15, '优质'], [25, '良好'], [40, '普通'], [50, '低危'], [70, '中危'], [100, '高危']];
+const tierOf = (s) => (TIERS.find(([max]) => s <= max) || [0, '高危'])[1];
+
+function __trunc(v, max) {
+  const s = String(v);
+  return s.length > max ? s.slice(0, max) + '…' : s;
+}
+
+function isDebugOn(ctx) {
+  const v = ctx && ctx.env && ctx.env.DEBUG;
+  return v != null && /^(开启|on|true|1)$/i.test(String(v).trim());
+}
 
 function flagOf(code) {
   if (!code || code === 'TW' || !/^[A-Z]{2}$/.test(code)) return '';
@@ -22,188 +66,541 @@ function countryName(code, fallback) {
   try {
     const n = new Intl.DisplayNames(['zh-Hans'], { type: 'region' }).of(code);
     if (n && n !== code) return n;
-  } catch (e) {}
+  } catch (_) {}
   return fallback || code || '未知';
 }
 
-export default async function (ctx) {
+// ==================== 2. STORAGE ====================
+
+function kvLoad(ctx, now) {
+  const empty = { v: 1, m: {}, last: null };
+  if (!ctx || !ctx.storage || typeof ctx.storage.getJSON !== 'function') return empty;
+  let raw = null;
   try {
-    return await main(ctx);
-  } catch (e) {
-    return {
-      headers: { 'Content-Type': 'application/json; charset=utf-8' },
-      body: { '脚本异常': String((e && e.message) || e),
-              '请求URL': String((ctx.request && ctx.request.url) || '(无)') },
-    };
+    raw = ctx.storage.getJSON(__KV_KEY);
+  } catch (_) {
+    return empty;
+  }
+  if (!raw || typeof raw !== 'object' || raw.v !== 1) return empty;
+  const m = {};
+  let pruned = false;
+  if (raw.m && typeof raw.m === 'object') {
+    for (const k of Object.keys(raw.m)) {
+      const e = raw.m[k];
+      if (e && typeof e === 'object' && typeof e.ts === 'number' && now - e.ts <= __KV_TTL) {
+        m[k] = {
+          ip: e.ip ? String(e.ip) : '',
+          err: e.err ? String(e.err) : '',
+          ts: e.ts,
+          urlIps: Array.isArray(e.urlIps) ? e.urlIps.map(String).filter(Boolean).slice(-__KV_URLIPS_MAX) : [],
+        };
+      } else {
+        pruned = true;
+      }
+    }
+  }
+  let last = null;
+  if (raw.last && typeof raw.last === 'object' && typeof raw.last.ts === 'number' && now - raw.last.ts <= __KV_LAST_TTL) {
+    const groups = Array.isArray(raw.last.groups)
+      ? raw.last.groups.map(String).filter(Boolean)
+      : (raw.last.group ? [String(raw.last.group)] : []);
+    if (groups.length) {
+      last = {
+        groups,
+        group: groups[0],
+        urlIp: raw.last.urlIp ? String(raw.last.urlIp) : '',
+        ts: raw.last.ts,
+      };
+    } else {
+      pruned = true;
+    }
+  } else if (raw.last != null) {
+    pruned = true;
+  }
+  if (Object.keys(m).length === 0 && !last) {
+    try {
+      if (typeof ctx.storage.delete === 'function') ctx.storage.delete(__KV_KEY);
+    } catch (_) {}
+    return empty;
+  }
+  if (pruned) {
+    try {
+      if (typeof ctx.storage.setJSON === 'function') ctx.storage.setJSON(__KV_KEY, { v: 1, m, last });
+    } catch (_) {}
+  }
+  return { v: 1, m, last };
+}
+
+function kvSave(ctx, state, now) {
+  if (!ctx || !ctx.storage) return;
+  const entries = Object.entries((state && state.m) || {})
+    .filter(([, e]) => e && typeof e.ts === 'number' && now - e.ts <= __KV_TTL)
+    .sort((a, b) => b[1].ts - a[1].ts)
+    .slice(0, __KV_MAX);
+  const m = {};
+  for (let i = 0; i < entries.length; i++) m[entries[i][0]] = entries[i][1];
+  const last = state && state.last
+    && ((Array.isArray(state.last.groups) && state.last.groups.length) || state.last.group)
+    && typeof state.last.ts === 'number' && now - state.last.ts <= __KV_LAST_TTL
+    ? state.last
+    : null;
+  try {
+    if (Object.keys(m).length === 0 && !last) {
+      if (typeof ctx.storage.delete === 'function') ctx.storage.delete(__KV_KEY);
+    } else if (typeof ctx.storage.setJSON === 'function') {
+      ctx.storage.setJSON(__KV_KEY, { v: 1, m, last });
+    }
+  } catch (_) {}
+}
+
+// ==================== 3. PROBE ====================
+
+function safeLookupIP(ctx, target) {
+  if (!ctx || typeof ctx.lookupIP !== 'function' || !target) return null;
+  try {
+    const lv = ctx.lookupIP(target);
+    if (lv && typeof lv.then === 'function') return null;
+    return lv || null;
+  } catch (_) {
+    return null;
   }
 }
 
-async function main(ctx) {
-  let ip = '';
-  try {
-    const m = String((ctx.request && ctx.request.url) || '').match(/(?:ip-api\.com\/json\/|ipwho\.is\/)([^/?#]+)/);
-    if (m) ip = decodeURIComponent(m[1]);
-  } catch (e) {}
-
-  if (!ip || ip.includes('${')) {
-    // URL 没带 IP：Egern 的面板请求本身经所点策略发出，响应 query 即真实出口
-    try {
-      const resp = await ctx.response.json();
-      if (resp && resp.query) ip = resp.query;
-    } catch (e) {}
-  }
-  if (!ip) {
-    return {
-      headers: { 'Content-Type': 'application/json; charset=utf-8' },
-      body: { '当前所点': '没读到出口 IP\nIP 信息 URL 填 http://ip-api.com/json/?lang=zh-CN 即可' },
-    };
-  }
-
-  async function fetchInfo(target) {
-    try {
-      const fields = 'status,country,countryCode,regionName,city,zip,lat,lon,timezone,offset,isp,org,as,asname,reverse,mobile,proxy,hosting,query';
-      const r = await ctx.http.get(
-        'http://ip-api.com/json/' + encodeURIComponent(target) + '?lang=zh-CN&fields=' + fields,
-        { policy: 'DIRECT', timeout: 6000 }
-      );
-      if (r && r.status === 200) return await r.json();
-    } catch (e) {}
-    return null;
-  }
-
-  function buildBody(target, info, local) {
-    const body = {};
-    body['IP地址'] = target;
-    const code = (info && info.countryCode) || (local && local.country) || '';
-    if (info && info.status === 'success') {
-      const parts = [flagOf(code) + (info.country || countryName(code))];
-      if (info.regionName && info.regionName !== info.country) parts.push(info.regionName);
-      if (info.city && info.city !== info.regionName) parts.push(info.city);
-      body['出口'] = parts.join(' · ');
-      body['互联网服务提供商'] = info.org || info.isp || '未知';
-      if (info.as) body['网络编号'] = info.as;
-      const types = [];
-      if (info.hosting) types.push('机房IP（云服务器）');
-      if (info.proxy) types.push('代理IP（被标记为代理出口）');
-      if (info.mobile) types.push('移动网络IP');
-      body['IP类型'] = types.length ? types.join('、') : '普通IP（未被标记为代理或机房）';
-    } else if (local && local.country) {
-      body['出口'] = flagOf(local.country) + countryName(local.country);
-      if (local.organization) body['互联网服务提供商'] = local.organization;
-      if (local.asn) body['网络编号'] = 'AS' + local.asn;
+function firstIpOk(probes) {
+  return new Promise((resolve) => {
+    let settled = false;
+    let pending = probes.length;
+    const errs = new Array(probes.length);
+    if (!pending) {
+      resolve({ ip: '', via: '', errs: [] });
+      return;
     }
-    if (info && info.countryCode && local && local.country) {
-      body['地理判定'] = '在线库：' + countryName(info.countryCode, info.country)
-        + ' / 本地库：' + countryName(local.country);
-    }
-    if (info && info.reverse) body['服务器域名'] = info.reverse;
-    return body;
-  }
-
-  let info = await fetchInfo(ip);
-  if (!info || info.status !== 'success') {
-    try { info = await ctx.response.json(); } catch (e) {}
-  }
-  let local = null;
-  try { local = ctx.lookupIP(ip); } catch (e) {}
-  let body = buildBody(ip, info, local);
-
-  const groups = String((ctx.env && ctx.env.GROUPS) || '')
-    .split(/[,，、;；\n]+/).map((x) => x.trim()).filter(Boolean).slice(0, 8);
-  if (groups.length) {
-    const tiers = [[15,'优质'],[25,'良好'],[40,'普通'],[50,'低危'],[70,'中危'],[100,'高危']];
-    const tierOf = (s) => (tiers.find(([max]) => s <= max) || [0,'高危'])[1];
-    let matched = null;
-    const measured = [];
-    await Promise.all(groups.map(async (g) => {
-      try {
-        const r = await ctx.http.get('https://my.ippure.com/v1/info', { policy: g, timeout: 6000 });
-        if (r && r.status === 200) {
-          const d = await r.json();
-          if (d && d.ip) {
-            measured.push({ group: g, data: d });
-            if (d.ip === ip && !matched) matched = { group: g, data: d };
-          }
+    for (let i = 0; i < probes.length; i++) {
+      const p = probes[i];
+      Promise.resolve().then(() => p.run()).then((res) => {
+        if (settled) return;
+        if (res && res.ip) {
+          settled = true;
+          resolve({ ip: String(res.ip).trim(), via: p.via, errs: [] });
+          return;
         }
-      } catch (e) {}
-    }));
-    let sectioned = false;
-    if (measured.length) {
-      // 所点 IP 与组实测不一致，面板主体无效。正确答案就在组实测里：
-      // 按组分段显示各组出口的完整信息，不猜你点的是哪个
-      const sections = {};
-      for (const m of measured) {
-        const mInfo = await fetchInfo(m.data.ip);
-        let mLocal = null;
-        try { mLocal = ctx.lookupIP(m.data.ip); } catch (e) {}
-        const sub = buildBody(m.data.ip, mInfo, mLocal);
-        if (typeof m.data.fraudScore === 'number') {
-          sub['纯净度'] = m.data.fraudScore + '（' + tierOf(m.data.fraudScore) + '）';
-          sub['网络属性'] = (m.data.isResidential ? '住宅' : '机房')
-            + ' · ' + (m.data.isBroadcast ? '广播' : '原生');
+        errs[i] = p.label + '：' + ((res && res.err) || '返回无 IP');
+        pending--;
+        if (pending === 0) {
+          settled = true;
+          resolve({ ip: '', via: '', errs });
         }
-        for (const [k, v] of Object.entries(sub)) {
-          sections['「' + m.group + '」' + k] = v;
+      }).catch((e) => {
+        if (settled) return;
+        errs[i] = p.label + '：' + __trunc((e && e.message) || e, 100);
+        pending--;
+        if (pending === 0) {
+          settled = true;
+          resolve({ ip: '', via: '', errs });
         }
-      }
-      body = sections;
-      sectioned = true;
-    }
-    if (sectioned) {
-      // 已按组分段显示，纯净度在各段内
-    } else if (matched && typeof matched.data.fraudScore === 'number') {
-      const score = matched.data.fraudScore;
-      body['纯净度'] = score + '（' + tierOf(score) + '，经「' + matched.group + '」实测）';
-      body['网络属性'] = (matched.data.isResidential ? '住宅' : '机房')
-        + ' · ' + (matched.data.isBroadcast ? '广播' : '原生');
-    } else if (measured.length) {
-      body['纯净度'] = '未对上，所点 IP 与组实测出口不一致。组实测：' + measured.map((m) => {
-        const s = m.data.fraudScore;
-        const t = typeof s === 'number' ? '，纯净度 ' + s + '（' + tierOf(s) + '）' : '';
-        return '「' + m.group + '」出口 ' + m.data.ip + t;
-      }).join('；');
-    } else {
-      body['纯净度'] = '未测到（参数里的策略组请求 IPPure 失败）';
-    }
-  }
-
-  const apiKey = String((ctx.env && ctx.env.API_KEY) || '').trim();
-  if (apiKey) {
-    const apiUrl = String((ctx.env && ctx.env.API_URL) || 'https://api.deepseek.com/chat/completions').trim();
-    const model = String((ctx.env && ctx.env.MODEL) || 'deepseek-chat').trim();
-    const facts = Object.entries(body).map(([k, v]) => k + '：' + v).join('\n');
-    try {
-      const r = await ctx.http.post(apiUrl, {
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': 'Bearer ' + apiKey,
-        },
-        body: JSON.stringify({
-          model,
-          temperature: 0.3,
-          max_tokens: 500,
-          ...(String((ctx.env && ctx.env.SEARCH) || '').includes('开启')
-            ? { thinking: { type: 'disabled' }, tools: [{ type: 'deepseek_web_search' }] }
-            : {}),
-          messages: [
-            { role: 'system', content: '你是网络出口解读助手。只根据用户给的事实，用通俗中文写3到4句解读：这个出口在哪、是什么类型；并根据IP类型、代理/托管标记、运营商和地理判定一致性，定性判断这个出口被网站风控（验证码、限制、封禁）的概率高低、适合什么用途。风控判断只给定性结论，禁止给出纯净度或风险分数。不要编造事实里没有的信息，不要用专业黑话。' },
-            { role: 'user', content: facts },
-          ],
-        }),
-        timeout: 100000,
       });
-      const data = r ? await r.json() : null;
-      const text = data && data.choices && data.choices[0] && data.choices[0].message
-        && data.choices[0].message.content;
-      body['AI解读'] = text ? String(text).trim()
-        : '调用失败（HTTP ' + (r ? r.status : '无响应') + '），检查接口地址、Key 和模型名';
-    } catch (e) {
-      body['AI解读'] = '调用失败：' + String((e && e.message) || e);
     }
+  });
+}
+
+async function fetchInfo(ctx, target) {
+  try {
+    const r = await ctx.http.get(
+      'http://ip-api.com/json/' + encodeURIComponent(target) + '?lang=zh-CN&fields=' + __IPAPI_FIELDS,
+      { policy: 'DIRECT', timeout: 5000 }
+    );
+    if (r && r.status === 200) return await r.json();
+  } catch (_) {}
+  return null;
+}
+
+async function probeGroup(ctx, g) {
+  let ippureErr = '';
+  try {
+    const r = await ctx.http.get('https://my.ippure.com/v1/info', { policy: g, timeout: 4500 });
+    if (r && r.status === 200) {
+      const d = await r.json();
+      if (d && d.ip) {
+        return { group: g, ip: String(d.ip), ippure: d, fbVia: '', ippureErr: '', err: '' };
+      }
+      ippureErr = '返回无 IP';
+    } else {
+      ippureErr = 'HTTP ' + (r ? r.status : 'null');
+    }
+  } catch (e) {
+    ippureErr = __trunc((e && e.message) || e, 100);
+  }
+
+  const fb = await firstIpOk([
+    {
+      via: 'cf',
+      label: 'CF',
+      async run() {
+        const r = await ctx.http.get('https://cloudflare.com/cdn-cgi/trace', { policy: g, timeout: 3500 });
+        if (!r || r.status !== 200) return { err: 'HTTP ' + (r ? r.status : 'null') };
+        const txt = await r.text();
+        const m = txt.match(/^ip=(.+)$/m);
+        return m && m[1].trim() ? { ip: m[1].trim() } : { err: '返回无 ip=' };
+      },
+    },
+    {
+      via: 'ipify',
+      label: 'ipify',
+      async run() {
+        const r = await ctx.http.get('https://api64.ipify.org?format=json', { policy: g, timeout: 3500 });
+        if (!r || r.status !== 200) return { err: 'HTTP ' + (r ? r.status : 'null') };
+        const d = await r.json();
+        return d && d.ip ? { ip: String(d.ip).trim() } : { err: '返回无 ip' };
+      },
+    },
+  ]);
+
+  if (fb.ip) {
+    return { group: g, ip: fb.ip, ippure: null, fbVia: fb.via, ippureErr, err: '' };
   }
 
   return {
-    headers: { 'Content-Type': 'application/json; charset=utf-8' },
-    body,
+    group: g,
+    ip: '',
+    ippure: null,
+    fbVia: '',
+    ippureErr,
+    err: 'IPPure：' + ippureErr + '；' + fb.errs.join('；'),
   };
+}
+
+// ==================== 4. MATCH ====================
+
+function pickTargetGroup(urlIp, results, prevState) {
+  const prevM = (prevState && prevState.m) || {};
+  const changed = results.filter((r) => (r.group in prevM) && (prevM[r.group].ip || '') !== (r.ip || ''));
+
+  if (urlIp) {
+    const matches = results.filter((r) => r.ip && r.ip === urlIp);
+    if (matches.length >= 1) return { targets: matches, reason: 'exact' };
+  }
+
+  if (changed.length >= 1) {
+    const changedIps = [...new Set(changed.map((r) => r.ip).filter(Boolean))];
+    if (changedIps.length === 1 && changed.every((r) => r.ip === changedIps[0])) {
+      return { targets: results.filter((r) => r.ip === changedIps[0]), reason: 'diff' };
+    }
+    if (changed.every((r) => !r.ip)) {
+      return { targets: changed, reason: 'diff' };
+    }
+    if (urlIp && prevState && prevState.last && prevState.last.urlIp === urlIp && Array.isArray(prevState.last.groups) && prevState.last.groups.length) {
+      const sticky = changed.filter((r) => prevState.last.groups.includes(r.group));
+      if (sticky.length >= 1) {
+        const stickyIps = [...new Set(sticky.map((r) => r.ip).filter(Boolean))];
+        if (stickyIps.length === 1 && sticky.every((r) => r.ip === stickyIps[0])) {
+          return { targets: results.filter((r) => r.ip === stickyIps[0]), reason: 'diff' };
+        }
+        if (sticky.every((r) => !r.ip)) {
+          return { targets: sticky, reason: 'diff' };
+        }
+      }
+    }
+    return { targets: changed, reason: 'multi_diff' };
+  }
+
+  if (changed.length === 0 && prevState && prevState.last && Array.isArray(prevState.last.groups) && prevState.last.groups.length) {
+    const last = prevState.last;
+    const hit = (urlIp && last.urlIp === urlIp) || !urlIp;
+    if (hit) {
+      const matched = results.filter((r) => last.groups.includes(r.group));
+      if (matched.length >= 1) {
+        const distinctIps = [...new Set(matched.map((r) => r.ip).filter(Boolean))];
+        if (distinctIps.length <= 1) {
+          return { targets: matched, reason: 'repeat' };
+        }
+        return { targets: [matched[0]], reason: 'repeat' };
+      }
+    }
+  }
+
+  if (changed.length === 0 && urlIp) {
+    const known = results.filter((r) => (r.group in prevM)
+      && (prevM[r.group].ip || '') === (r.ip || '')
+      && Array.isArray(prevM[r.group].urlIps)
+      && prevM[r.group].urlIps.includes(urlIp));
+    if (known.length >= 1) {
+      const knownIps = [...new Set(known.map((r) => r.ip).filter(Boolean))];
+      if ((knownIps.length === 1 && known.every((r) => r.ip === knownIps[0])) || known.every((r) => !r.ip)) {
+        return { targets: known, reason: 'repeat' };
+      }
+    }
+  }
+
+  return { targets: [], reason: 'unmatched' };
+}
+
+// ==================== 5. TEMPLATES & ENTRY ====================
+
+function buildIpFields(target, info, local) {
+  const fields = { 'IP地址': target };
+  const code = (info && info.countryCode) || (local && local.country) || '';
+  if (info && info.status === 'success') {
+    const parts = [flagOf(code) + (info.country || countryName(code))];
+    if (info.regionName && info.regionName !== info.country) parts.push(info.regionName);
+    if (info.city && info.city !== info.regionName) parts.push(info.city);
+    fields['出口'] = parts.join(' · ');
+    fields['互联网服务提供商'] = info.org || info.isp || '未知';
+    if (info.as) fields['网络编号'] = info.as;
+    const types = [];
+    if (info.hosting) types.push(TEXT.typeHosting);
+    if (info.proxy) types.push(TEXT.typeProxy);
+    if (info.mobile) types.push(TEXT.typeMobile);
+    fields['IP类型'] = types.length ? types.join('、') : TEXT.typeNormal;
+  } else if (local && local.country) {
+    fields['出口'] = flagOf(local.country) + countryName(local.country);
+    if (local.organization) fields['互联网服务提供商'] = local.organization;
+    if (local.asn) fields['网络编号'] = 'AS' + local.asn;
+  }
+  if (info && info.countryCode && local && local.country) {
+    fields['地理判定'] = '在线库：' + countryName(info.countryCode, info.country)
+      + ' / 本地库：' + countryName(local.country);
+  }
+  if (info && info.reverse) fields['服务器域名'] = info.reverse;
+  return fields;
+}
+
+function buildGroupFields(r, info, local) {
+  if (!r.ip) {
+    return { '节点状态': TEXT.probeFailedPrefix + '（' + r.err + '）' };
+  }
+  const fields = buildIpFields(r.ip, info, local);
+  if (r.ippure && typeof r.ippure.fraudScore === 'number') {
+    const score = r.ippure.fraudScore;
+    fields['纯净度'] = score + '（' + tierOf(score) + '）';
+    fields['网络属性'] = (r.ippure.isResidential ? '住宅' : '机房')
+      + ' · ' + (r.ippure.isBroadcast ? '广播' : '原生');
+  } else if (r.ip.includes(':') || r.ippure) {
+    fields['纯净度'] = TEXT.purityIpv6;
+  } else if (r.ippureErr) {
+    fields['纯净度'] = TEXT.purityFailed;
+  }
+  return fields;
+}
+
+function hasZhGeo(rawJson, urlIp) {
+  return Boolean(
+    rawJson && typeof rawJson === 'object'
+    && rawJson.status === 'success'
+    && (!rawJson.query || String(rawJson.query) === urlIp)
+    && /[\u4e00-\u9fff]/.test(String(rawJson.country || ''))
+  );
+}
+
+function formatEntry(urlIp, entryInfo, rawJson, local) {
+  const parts = [];
+  if (entryInfo && typeof entryInfo === 'object' && entryInfo.status === 'success') {
+    if (entryInfo.country) parts.push(entryInfo.country);
+    if (entryInfo.regionName && entryInfo.regionName !== entryInfo.country) parts.push(entryInfo.regionName);
+    if (entryInfo.city && entryInfo.city !== entryInfo.regionName) parts.push(entryInfo.city);
+    const org = entryInfo.org || entryInfo.isp;
+    if (org) parts.push(org);
+  } else if (rawJson && typeof rawJson === 'object' && rawJson.status === 'success' && (!rawJson.query || String(rawJson.query) === urlIp)) {
+    const cName = rawJson.countryCode ? countryName(rawJson.countryCode, rawJson.country) : rawJson.country;
+    if (cName) parts.push(cName);
+    if (rawJson.regionName && rawJson.regionName !== rawJson.country) parts.push(rawJson.regionName);
+    if (rawJson.city && rawJson.city !== rawJson.regionName) parts.push(rawJson.city);
+    const org = rawJson.org || rawJson.isp;
+    if (org) parts.push(org);
+  } else if (rawJson && typeof rawJson === 'object' && rawJson.success === true && (!rawJson.ip || String(rawJson.ip) === urlIp)) {
+    const cName = rawJson.country_code ? countryName(rawJson.country_code, rawJson.country) : rawJson.country;
+    if (cName) parts.push(cName);
+    if (rawJson.region && rawJson.region !== rawJson.country) parts.push(rawJson.region);
+    if (rawJson.city && rawJson.city !== rawJson.region) parts.push(rawJson.city);
+    const conn = rawJson.connection || {};
+    const org = conn.org || conn.isp;
+    if (org) parts.push(org);
+  } else if (local && local.country) {
+    parts.push(countryName(local.country));
+    if (local.organization) parts.push(local.organization);
+  }
+  return parts.length ? urlIp + '\n' + parts.join(' · ') : urlIp;
+}
+
+function tplSingleGroup({ targets, primary, info, local, urlIp, entryInfo, rawJson, urlLocal }) {
+  const body = { '策略组': targets.map((r) => r.group).join(' / ') };
+  Object.assign(body, buildGroupFields(primary, info, local));
+  if (urlIp && urlIp !== primary.ip) {
+    body['节点入口'] = formatEntry(urlIp, entryInfo, rawJson, urlLocal);
+  }
+  return body;
+}
+
+function tplMultiDiff({ targets, infos, locals, urlIp, entryInfo, rawJson, urlLocal }) {
+  const body = {};
+  for (let i = 0; i < targets.length; i++) {
+    const r = targets[i];
+    const sub = buildGroupFields(r, infos[i], locals[i]);
+    for (const [k, v] of Object.entries(sub)) {
+      body['「' + r.group + '」' + k] = v;
+    }
+  }
+  if (urlIp && !targets.some((r) => r.ip === urlIp)) {
+    body['所点入口'] = formatEntry(urlIp, entryInfo, rawJson, urlLocal);
+  }
+  return body;
+}
+
+function tplUnmatched({ entryIp, entryInfo, entryLocal }) {
+  const body = {};
+  if (entryIp) {
+    const raw = buildIpFields(entryIp, entryInfo, entryLocal);
+    for (const [k, v] of Object.entries(raw)) {
+      if (k === 'IP地址') body['入口IP'] = v;
+      else if (k === '出口') body['入口归属'] = v;
+      else body[k] = v;
+    }
+  } else {
+    body['当前所点'] = TEXT.missingIpEntry;
+  }
+  body['提示'] = TEXT.unmatchedTip;
+  return body;
+}
+
+function tplPlainIp({ ip, info, local }) {
+  if (!ip) return { '当前所点': TEXT.missingIpPlain };
+  return buildIpFields(ip, info, local);
+}
+
+function tplError({ err, reqUrl }) {
+  return {
+    '脚本异常': String((err && err.message) || err),
+    '请求URL': reqUrl,
+  };
+}
+
+export default async function (ctx) {
+  const t0 = Date.now();
+  try {
+    return await main(ctx, t0);
+  } catch (e) {
+    let reqUrlFallback = '(无)';
+    try { reqUrlFallback = String((ctx && ctx.request && ctx.request.url) || '(无)'); } catch (_) {}
+    const body = tplError({ err: e, reqUrl: reqUrlFallback });
+    if (isDebugOn(ctx)) body['调试'] = (Date.now() - t0) + 'ms · error';
+    return { headers: __NO_CACHE_HEADERS, body };
+  }
+}
+
+async function main(ctx, t0) {
+  const debugOn = isDebugOn(ctx);
+  const reqUrl = String((ctx && ctx.request && ctx.request.url) || '');
+
+  let rawJson = null;
+  if (ctx && ctx.response) {
+    try { rawJson = JSON.parse(await ctx.response.text()); } catch (_) {}
+  }
+  const rawQuery = rawJson && typeof rawJson === 'object'
+    ? String(rawJson.query || rawJson.ip || '')
+    : '';
+
+  let rawUrlIp = '';
+  try {
+    const m = reqUrl.match(/(?:ip-api\.com\/json\/|ipwho\.is\/)([^/?#]+)/);
+    if (m) rawUrlIp = decodeURIComponent(m[1]);
+  } catch (_) {}
+  const urlIp = rawUrlIp && !rawUrlIp.includes('${') ? rawUrlIp : '';
+
+  const groups = String((ctx && ctx.env && ctx.env.GROUPS) || '')
+    .split(/[,，、;；\n]+/).map((x) => x.trim()).filter(Boolean).slice(0, 8);
+
+  let body;
+  let debugLine = '';
+
+  if (groups.length) {
+    const now = Date.now();
+    const prevState = kvLoad(ctx, now);
+    const results = await Promise.all(groups.map((g) => probeGroup(ctx, g)));
+    const picked = pickTargetGroup(urlIp, results, prevState);
+
+    const nextM = Object.assign({}, prevState.m);
+    for (let i = 0; i < results.length; i++) {
+      const r = results[i];
+      const prevEntry = prevState.m[r.group];
+      const sameExit = Boolean(prevEntry && (prevEntry.ip || '') === (r.ip || ''));
+      const urlIps = sameExit && Array.isArray(prevEntry.urlIps)
+        ? prevEntry.urlIps.slice(-__KV_URLIPS_MAX)
+        : [];
+      nextM[r.group] = { ip: r.ip, err: r.err, ts: now, urlIps };
+    }
+    if (picked.targets.length && picked.reason !== 'multi_diff' && urlIp) {
+      for (let i = 0; i < picked.targets.length; i++) {
+        const g = picked.targets[i].group;
+        if (nextM[g] && !nextM[g].urlIps.includes(urlIp)) {
+          nextM[g].urlIps = nextM[g].urlIps.concat(urlIp).slice(-__KV_URLIPS_MAX);
+        }
+      }
+    }
+    const nextLast = picked.targets.length && picked.reason !== 'multi_diff'
+      ? { groups: picked.targets.map((r) => r.group), group: picked.targets[0].group, urlIp, ts: now }
+      : prevState.last;
+    kvSave(ctx, { v: 1, m: nextM, last: nextLast }, now);
+
+    const urlLocal = urlIp ? safeLookupIP(ctx, urlIp) : null;
+
+    if (picked.reason === 'exact' || picked.reason === 'diff' || picked.reason === 'repeat') {
+      const primary = picked.targets.find((r) => r.ippure && typeof r.ippure.fraudScore === 'number')
+        || picked.targets.find((r) => r.ip)
+        || picked.targets[0];
+      const needEntryFetch = Boolean(urlIp && urlIp !== primary.ip && !hasZhGeo(rawJson, urlIp));
+      const [info, entryInfo] = await Promise.all([
+        primary.ip ? fetchInfo(ctx, primary.ip) : Promise.resolve(null),
+        needEntryFetch ? fetchInfo(ctx, urlIp) : Promise.resolve(null),
+      ]);
+      const local = primary.ip ? safeLookupIP(ctx, primary.ip) : null;
+      body = tplSingleGroup({ targets: picked.targets, primary, info, local, urlIp, entryInfo, rawJson, urlLocal });
+      if (debugOn) {
+        debugLine = (Date.now() - t0) + 'ms · ' + picked.reason + ':' + body['策略组']
+          + (primary.fbVia ? ' · fb=' + primary.fbVia : '')
+          + (primary.ippureErr ? ' · ippure=' + __trunc(primary.ippureErr, 40) : '')
+          + (urlIp ? ' · urlIp=' + urlIp : '');
+      }
+    } else if (picked.reason === 'multi_diff') {
+      const needEntryFetch = Boolean(urlIp && !picked.targets.some((r) => r.ip === urlIp) && !hasZhGeo(rawJson, urlIp));
+      const [infos, entryInfo] = await Promise.all([
+        Promise.all(picked.targets.map((r) => (r.ip ? fetchInfo(ctx, r.ip) : Promise.resolve(null)))),
+        needEntryFetch ? fetchInfo(ctx, urlIp) : Promise.resolve(null),
+      ]);
+      const locals = picked.targets.map((r) => (r.ip ? safeLookupIP(ctx, r.ip) : null));
+      body = tplMultiDiff({ targets: picked.targets, infos, locals, urlIp, entryInfo, rawJson, urlLocal });
+      if (debugOn) {
+        debugLine = (Date.now() - t0) + 'ms · multi_diff · '
+          + picked.targets.map((r) => r.group + ':' + (r.ip ? (r.fbVia || 'ippure') : 'fail')).join(',');
+      }
+    } else {
+      const entryIp = urlIp || rawQuery || '';
+      let entryInfo = null;
+      if (entryIp) {
+        entryInfo = await fetchInfo(ctx, entryIp);
+        if (!entryInfo || entryInfo.status !== 'success') {
+          entryInfo = (rawJson && typeof rawJson === 'object') ? rawJson : null;
+        }
+      }
+      body = tplUnmatched({ entryIp, entryInfo, entryLocal: entryIp ? safeLookupIP(ctx, entryIp) : null });
+      if (debugOn) {
+        debugLine = (Date.now() - t0) + 'ms · unmatched' + (urlIp ? ' · urlIp=' + urlIp : '');
+      }
+    }
+  } else {
+    const ip = urlIp || rawQuery || '';
+    const ipSource = urlIp ? 'url' : (rawQuery ? 'rawQuery' : 'none');
+    let info = null;
+    if (ip) {
+      info = await fetchInfo(ctx, ip);
+      if (!info || info.status !== 'success') {
+        info = (rawJson && typeof rawJson === 'object') ? rawJson : null;
+      }
+    }
+    body = tplPlainIp({ ip, info, local: ip ? safeLookupIP(ctx, ip) : null });
+    if (debugOn) {
+      debugLine = (Date.now() - t0) + 'ms · ' + (ip ? ipSource + ' · ip=' + ip : 'none');
+    }
+  }
+
+  if (debugOn && debugLine) body['调试'] = debugLine;
+  return { headers: __NO_CACHE_HEADERS, body };
 }
