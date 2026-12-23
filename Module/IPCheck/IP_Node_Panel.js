@@ -128,11 +128,13 @@ async function main(ctx) {
       } catch (e) {}
     }));
     let sectioned = false;
-    if (!matched && measured.length) {
+    if (measured.length) {
       // 所点 IP 与组实测不一致，面板主体无效。正确答案就在组实测里：
       // 按组分段显示各组出口的完整信息，不猜你点的是哪个
       const sections = {};
-      sections['说明'] = '所点 IP（' + ip + '）与各组实测出口均不一致，以下为各组实测';
+      sections['说明'] = matched
+        ? '所点 IP（' + ip + '）与「' + matched.group + '」实测出口一致'
+        : '所点 IP（' + ip + '）与各组实测出口均不一致，以下为各组实测';
       for (const m of measured) {
         const mInfo = await fetchInfo(m.data.ip);
         let mLocal = null;
