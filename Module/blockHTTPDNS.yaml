@@ -6,7 +6,9 @@ icon: "https://raw.githubusercontent.com/luestr/IconResource/main/Other_icon/120
 
 # 上游：fmz200/wool_scripts Surge/module/blockHTTPDNS.module
 # 作者可莉🅥、VirgilClyne，上游文件日期 2025-05-13。
-# 仅做格式转换，规则与上游逐条对应，未增删。
+# 格式转换与上游逐条对应；另加一条阿里云 HTTPDNS 通用规则
+# （裸 IP + 账号段 + d/resolve/sign_d），因上游按固定 IP 列举，
+# 入口轮换即漏（2026-12-10、12-24 实测）。
 # Surge Map Local data="{}" 转为 http://reject-dict/。
 
 rules:
@@ -577,6 +579,9 @@ rules:
       policy: REJECT
   - url_regex:
       match: "^http:\\/\\/203\\.107\\.1\\.33\\/191607\\/resolve\\?"
+      policy: REJECT
+  - url_regex:
+      match: "^http:\\/\\/\\d+\\.\\d+\\.\\d+\\.\\d+\\/\\d+\\/(d|resolve|sign_d)\\?host="
       policy: REJECT
   - url_regex:
       match: "^http:\\/\\/119\\.29\\.29\\.29\\/d"
