@@ -120,30 +120,42 @@ async function main(ctx) {
         }
       } catch (e) {}
     }));
+    let tappedIsLocal = false;
     if (!matched && measured.length) {
       // 查直连出口：所点 IP 若与直连一致，说明 Egern 没测出所点出口、${ip} 回落了本地地址
       try {
         const dr = await ctx.http.get('https://my.ippure.com/v1/info', { policy: 'DIRECT', timeout: 6000 });
         if (dr && dr.status === 200) {
           const dd = await dr.json();
-          if (dd && dd.ip === ip) {
-            body['说明'] = '所点 IP 与直连出口一致，Egern 未测出所点对象的出口，上面查的是本地地址';
-          }
+          if (dd && dd.ip === ip) tappedIsLocal = true;
         }
       } catch (e) {}
     }
-    if (!matched && measured.length === 1) {
-      // 所点 IP 与唯一实测组出口不一致（常见于 Egern 没测出出口、${ip} 回落本地地址）：
-      // 整张面板改按组实测出口显示，并注明
-      const m = measured[0];
-      const mInfo = await fetchInfo(m.data.ip);
-      let mLocal = null;
-      try { mLocal = ctx.lookupIP(m.data.ip); } catch (e) {}
-      body = buildBody(m.data.ip, mInfo, mLocal);
-      body['说明'] = '所点 IP（' + ip + '）与组实测出口不一致，以下按「' + m.group + '」实测出口显示';
-      matched = m;
+    if (!matched && tappedIsLocal && measured.length) {
+      // 所点 IP 是本地回落，面板主体无效。正确答案就在组实测里：
+      // 按组分段显示各组出口的完整信息，不猜你点的是哪个
+      const sections = {};
+      sections['说明'] = '所点 IP（' + ip + '）是本地地址，Egern 未测出所点对象的出口，以下为各组实测';
+      for (const m of measured) {
+        const mInfo = await fetchInfo(m.data.ip);
+        let mLocal = null;
+        try { mLocal = ctx.lookupIP(m.data.ip); } catch (e) {}
+        const sub = buildBody(m.data.ip, mInfo, mLocal);
+        if (typeof m.data.fraudScore === 'number') {
+          sub['纯净度'] = m.data.fraudScore + '（' + tierOf(m.data.fraudScore) + '）';
+          sub['网络属性'] = (m.data.isResidential ? '住宅' : '机房')
+            + ' · ' + (m.data.isBroadcast ? '广播' : '原生');
+        }
+        for (const [k, v] of Object.entries(sub)) {
+          sections['「' + m.group + '」' + k] = v;
+        }
+      }
+      body = sections;
+      matched = measured[0];
     }
-    if (matched && typeof matched.data.fraudScore === 'number') {
+    if (tappedIsLocal && measured.length) {
+      // 已按组分段显示，纯净度在各段内
+    } else if (matched && typeof matched.data.fraudScore === 'number') {
       const score = matched.data.fraudScore;
       body['纯净度'] = score + '（' + tierOf(score) + '，经「' + matched.group + '」实测）';
       body['网络属性'] = (matched.data.isResidential ? '住宅' : '机房')
