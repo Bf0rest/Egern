@@ -273,8 +273,7 @@ function isGroupChanged(r, prevEntry) {
   if (!prevEntry) return false;
   if (r.ip) return !prevKnownIps(prevEntry).includes(r.ip);
   if (prevEntry.ip) return true;
-  if (prevEntry.errNode && r.errNode && prevEntry.errNode !== r.errNode) return true;
-  return false;
+  return (prevEntry.errNode || '') !== (r.errNode || '');
 }
 
 function isBounce(r, prevEntry) {
@@ -305,7 +304,7 @@ function appendRecent(prevEntry, ip, now) {
 async function probeGroup(ctx, g) {
   let ippureErr = '';
   try {
-    const r = await ctx.http.get('https://my.ippure.com/v1/info', { policy: g, timeout: 4500 });
+    const r = await ctx.http.get('https://my.ippure.com/v1/info', { policy: g, timeout: 3000 });
     if (r && r.status === 200) {
       const d = await r.json();
       if (d && d.ip) {
@@ -319,12 +318,13 @@ async function probeGroup(ctx, g) {
     ippureErr = __trunc((e && e.message) || e, 100);
   }
 
+  const fbTimeout = /timed?\s*out|timeout|deadline/i.test(ippureErr) ? 2000 : 3000;
   const fb = await firstIpOk([
     {
       via: 'cf',
       label: 'CF',
       async run() {
-        const r = await ctx.http.get('https://cloudflare.com/cdn-cgi/trace', { policy: g, timeout: 3500 });
+        const r = await ctx.http.get('https://cloudflare.com/cdn-cgi/trace', { policy: g, timeout: fbTimeout });
         if (!r || r.status !== 200) return { err: 'HTTP ' + (r ? r.status : 'null') };
         const txt = await r.text();
         const m = txt.match(/^ip=(.+)$/m);
@@ -335,7 +335,7 @@ async function probeGroup(ctx, g) {
       via: 'ipify',
       label: 'ipify',
       async run() {
-        const r = await ctx.http.get('https://api64.ipify.org?format=json', { policy: g, timeout: 3500 });
+        const r = await ctx.http.get('https://api64.ipify.org?format=json', { policy: g, timeout: fbTimeout });
         if (!r || r.status !== 200) return { err: 'HTTP ' + (r ? r.status : 'null') };
         const d = await r.json();
         return d && d.ip ? { ip: String(d.ip).trim() } : { err: '返回无 ip' };
@@ -395,6 +395,19 @@ function pickTargetGroup(urlIp, results, prevState, filteredChanged) {
         }
         return { targets: [matched[0]], reason: 'repeat' };
       }
+    }
+  }
+
+  if (changed.length === 0 && urlIp) {
+    const exactFail = results.filter((r) => {
+      if (r.ip) return false;
+      const pe = prevM[r.group];
+      if (!pe) return false;
+      if (prevKnownIps(pe).includes(urlIp)) return true;
+      return Array.isArray(pe.recent) && pe.recent.some((x) => x && x.ip === urlIp);
+    });
+    if (exactFail.length >= 1) {
+      return { targets: exactFail, reason: 'exact_fail' };
     }
   }
 
@@ -635,14 +648,22 @@ async function main(ctx, t0) {
         nextBounces = prevEntry.bounces || 0;
       }
       const nextRecent = appendRecent(prevEntry, r.ip, now);
-      nextM[r.group] = { ip: r.ip, err: r.err, errNode: r.errNode, pool: nextPool, bounces: nextBounces, recent: nextRecent, ts: now };
+      nextM[r.group] = {
+        ip: r.ip,
+        err: r.err,
+        errNode: r.errNode,
+        pool: nextPool,
+        bounces: nextBounces,
+        recent: nextRecent,
+        ts: now,
+      };
     }
     const nextLast = picked.targets.length && picked.reason !== 'conflict'
       ? { groups: picked.targets.map((r) => r.group), group: picked.targets[0].group, urlIp, ts: now }
       : null;
     kvSave(ctx, { v: 1, m: nextM, last: nextLast }, now);
 
-    if (picked.reason === 'exact' || picked.reason === 'diff' || picked.reason === 'repeat') {
+    if (picked.reason === 'exact' || picked.reason === 'exact_fail' || picked.reason === 'diff' || picked.reason === 'repeat') {
       const primary = picked.targets.find((r) => r.ippure && typeof r.ippure.fraudScore === 'number')
         || picked.targets.find((r) => r.ip)
         || picked.targets[0];
