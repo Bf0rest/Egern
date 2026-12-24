@@ -16,8 +16,10 @@ const __NO_CACHE_HEADERS = {
 
 const __KV_KEY = 'ipcheck_groups';
 const __KV_TTL = 24 * 3600 * 1000;
-const __KV_LAST_TTL = 24 * 3600 * 1000;
-const __KV_URLIPS_MAX = 5;
+const __KV_LAST_TTL = 30 * 1000;
+const __KV_POOL_MAX = 6;
+const __KV_RECENT_MAX = 4;
+const __KV_RECENT_TTL = 30 * 60 * 1000;
 const __KV_MAX = 16;
 
 const TEXT = {
@@ -26,7 +28,14 @@ const TEXT = {
   unmatchedTip: '请先切换至目标节点，并确认所在策略组已填入模块变量',
   missingIpPlain: '没读到出口 IP\n请将 IP 信息 URL 设为 http://ip-api.com/json/${ip}?lang=zh-CN&nc=1',
   missingIpEntry: '没读到节点 IP',
-  probeFailedPrefix: '出口探测失败',
+  probeFailReset: '请求失败（连接中断）',
+  probeFailTimeout: '请求失败（连接超时）',
+  probeFailRefused: '请求失败（拒绝连接）',
+  probeFailDns: '请求失败（域名解析失败）',
+  probeFailTls: '请求失败（握手失败）',
+  probeFailUnreach: '请求失败（网络不可达）',
+  probeFailHttp: '请求失败（服务无响应）',
+  probeFailGeneric: '请求失败（节点不可用）',
   typeHosting: '机房IP（云服务器）',
   typeProxy: '代理IP（被标记为代理出口）',
   typeMobile: '移动网络IP',
@@ -91,8 +100,16 @@ function kvLoad(ctx, now) {
         m[k] = {
           ip: e.ip ? String(e.ip) : '',
           err: e.err ? String(e.err) : '',
+          errNode: e.errNode ? String(e.errNode) : '',
+          pool: Array.isArray(e.pool) ? [...new Set(e.pool.map(String).filter(Boolean))].slice(-__KV_POOL_MAX) : [],
+          bounces: typeof e.bounces === 'number' && e.bounces > 0 ? Math.min(e.bounces, 10) : 0,
+          recent: Array.isArray(e.recent)
+            ? e.recent
+              .filter((x) => x && typeof x === 'object' && x.ip && typeof x.ts === 'number' && now - x.ts <= __KV_RECENT_TTL)
+              .map((x) => ({ ip: String(x.ip), ts: x.ts }))
+              .slice(-__KV_RECENT_MAX)
+            : [],
           ts: e.ts,
-          urlIps: Array.isArray(e.urlIps) ? e.urlIps.map(String).filter(Boolean).slice(-__KV_URLIPS_MAX) : [],
         };
       } else {
         pruned = true;
@@ -214,6 +231,76 @@ async function fetchInfo(ctx, target) {
   return null;
 }
 
+function extractErrNode(text) {
+  if (!text) return '';
+  const m = String(text).match(/\(via\s+([^:()]+?):/);
+  return m && m[1] ? m[1].trim() : '';
+}
+
+function matchFailText(s) {
+  if (!s) return '';
+  if (/timed?\s*out|timeout|deadline/i.test(s)) return TEXT.probeFailTimeout;
+  if (/connection\s*reset|unexpected\s*eof|\beof\b|broken\s*pipe|closed|aborted/i.test(s)) return TEXT.probeFailReset;
+  if (/connection\s*refused|refused/i.test(s)) return TEXT.probeFailRefused;
+  if (/\bdns\b|resolve|lookup|no\s*such\s*host|nodename/i.test(s)) return TEXT.probeFailDns;
+  if (/\btls\b|\bssl\b|handshake|certificate/i.test(s)) return TEXT.probeFailTls;
+  if (/unreachable|no\s*route/i.test(s)) return TEXT.probeFailUnreach;
+  if (/\bHTTP\s*[45]\d\d\b/i.test(s)) return TEXT.probeFailHttp;
+  return '';
+}
+
+function classifyProbeFailure(r) {
+  const fbText = Array.isArray(r && r.fbErrs) ? r.fbErrs.join(' ') : '';
+  return matchFailText(fbText) || matchFailText((r && (r.ippureErr || r.err)) || '') || TEXT.probeFailGeneric;
+}
+
+function prevKnownIps(prevEntry) {
+  if (!prevEntry) return [];
+  const out = [];
+  if (Array.isArray(prevEntry.pool)) {
+    for (let i = 0; i < prevEntry.pool.length; i++) {
+      const ip = String(prevEntry.pool[i] || '').trim();
+      if (ip && !out.includes(ip)) out.push(ip);
+    }
+  }
+  const cur = prevEntry.ip ? String(prevEntry.ip).trim() : '';
+  if (cur && !out.includes(cur)) out.push(cur);
+  return out;
+}
+
+function isGroupChanged(r, prevEntry) {
+  if (!prevEntry) return false;
+  if (r.ip) return !prevKnownIps(prevEntry).includes(r.ip);
+  if (prevEntry.ip) return true;
+  if (prevEntry.errNode && r.errNode && prevEntry.errNode !== r.errNode) return true;
+  return false;
+}
+
+function isBounce(r, prevEntry) {
+  if (!r || !r.ip || !prevEntry || !prevEntry.ip || prevEntry.ip === r.ip) return false;
+  return Array.isArray(prevEntry.recent) && prevEntry.recent.some((x) => x && x.ip === r.ip);
+}
+
+function appendRecent(prevEntry, ip, now) {
+  const list = [];
+  const add = (addr, ts) => {
+    if (!addr || now - ts > __KV_RECENT_TTL) return;
+    const idx = list.findIndex((x) => x.ip === addr);
+    if (idx >= 0) list.splice(idx, 1);
+    list.push({ ip: addr, ts });
+  };
+  if (prevEntry && Array.isArray(prevEntry.recent)) {
+    for (let i = 0; i < prevEntry.recent.length; i++) {
+      add(prevEntry.recent[i].ip, prevEntry.recent[i].ts);
+    }
+  }
+  if (prevEntry && prevEntry.ip && !list.some((x) => x.ip === prevEntry.ip)) {
+    add(prevEntry.ip, typeof prevEntry.ts === 'number' ? prevEntry.ts : now);
+  }
+  if (ip) add(ip, now);
+  return list.slice(-__KV_RECENT_MAX);
+}
+
 async function probeGroup(ctx, g) {
   let ippureErr = '';
   try {
@@ -221,7 +308,7 @@ async function probeGroup(ctx, g) {
     if (r && r.status === 200) {
       const d = await r.json();
       if (d && d.ip) {
-        return { group: g, ip: String(d.ip), ippure: d, fbVia: '', ippureErr: '', err: '' };
+        return { group: g, ip: String(d.ip), ippure: d, fbVia: '', ippureErr: '', fbErrs: [], err: '', errNode: '' };
       }
       ippureErr = '返回无 IP';
     } else {
@@ -256,7 +343,7 @@ async function probeGroup(ctx, g) {
   ]);
 
   if (fb.ip) {
-    return { group: g, ip: fb.ip, ippure: null, fbVia: fb.via, ippureErr, err: '' };
+    return { group: g, ip: fb.ip, ippure: null, fbVia: fb.via, ippureErr, fbErrs: [], err: '', errNode: '' };
   }
 
   return {
@@ -265,15 +352,19 @@ async function probeGroup(ctx, g) {
     ippure: null,
     fbVia: '',
     ippureErr,
+    fbErrs: fb.errs,
     err: 'IPPure：' + ippureErr + '；' + fb.errs.join('；'),
+    errNode: extractErrNode([ippureErr, ...fb.errs].join(' ')),
   };
 }
 
 // ==================== 4. MATCH ====================
 
-function pickTargetGroup(urlIp, results, prevState) {
+function pickTargetGroup(urlIp, results, prevState, filteredChanged) {
   const prevM = (prevState && prevState.m) || {};
-  const changed = results.filter((r) => (r.group in prevM) && (prevM[r.group].ip || '') !== (r.ip || ''));
+  const changed = Array.isArray(filteredChanged)
+    ? filteredChanged
+    : results.filter((r) => isGroupChanged(r, prevM[r.group]));
 
   if (urlIp) {
     const matches = results.filter((r) => r.ip && r.ip === urlIp);
@@ -318,19 +409,6 @@ function pickTargetGroup(urlIp, results, prevState) {
     }
   }
 
-  if (changed.length === 0 && urlIp) {
-    const known = results.filter((r) => (r.group in prevM)
-      && (prevM[r.group].ip || '') === (r.ip || '')
-      && Array.isArray(prevM[r.group].urlIps)
-      && prevM[r.group].urlIps.includes(urlIp));
-    if (known.length >= 1) {
-      const knownIps = [...new Set(known.map((r) => r.ip).filter(Boolean))];
-      if ((knownIps.length === 1 && known.every((r) => r.ip === knownIps[0])) || known.every((r) => !r.ip)) {
-        return { targets: known, reason: 'repeat' };
-      }
-    }
-  }
-
   return { targets: [], reason: 'unmatched' };
 }
 
@@ -366,7 +444,7 @@ function buildIpFields(target, info, local) {
 
 function buildGroupFields(r, info, local) {
   if (!r.ip) {
-    return { '节点状态': TEXT.probeFailedPrefix + '（' + r.err + '）' };
+    return { '节点状态': classifyProbeFailure(r) };
   }
   const fields = buildIpFields(r.ip, info, local);
   if (r.ippure && typeof r.ippure.fraudScore === 'number') {
@@ -515,29 +593,87 @@ async function main(ctx, t0) {
     const now = Date.now();
     const prevState = kvLoad(ctx, now);
     const results = await Promise.all(groups.map((g) => probeGroup(ctx, g)));
-    const picked = pickTargetGroup(urlIp, results, prevState);
 
+    const rawChanged = results.filter((r) => isGroupChanged(r, prevState.m[r.group]));
+    const flapGroups = [];
+    const learnedPools = {};
+    const markFlap = (r) => {
+      if (r.group in learnedPools) return;
+      flapGroups.push(r.group);
+      learnedPools[r.group] = [...new Set(prevKnownIps(prevState.m[r.group]).concat(r.ip).filter(Boolean))].slice(-__KV_POOL_MAX);
+    };
+
+    const hasExact = Boolean(urlIp && results.some((r) => r.ip && r.ip === urlIp));
+    let changed;
+    if (hasExact) {
+      for (let i = 0; i < rawChanged.length; i++) {
+        const r = rawChanged[i];
+        if (r.ip !== urlIp && isBounce(r, prevState.m[r.group])) {
+          markFlap(r);
+        }
+      }
+      changed = rawChanged.filter((r) => !(r.group in learnedPools));
+    } else {
+      changed = rawChanged;
+      if (rawChanged.length >= 2) {
+        const bouncing = rawChanged.filter((r) => isBounce(r, prevState.m[r.group]));
+        const fresh = rawChanged.filter((r) => !isBounce(r, prevState.m[r.group]));
+        if (fresh.length >= 1 && bouncing.length >= 1) {
+          for (let i = 0; i < bouncing.length; i++) markFlap(bouncing[i]);
+          changed = fresh;
+        }
+      }
+      if (changed.length === 1) {
+        const only = changed[0];
+        const onlyPrev = prevState.m[only.group];
+        if (
+          urlIp
+          && prevState.last
+          && prevState.last.urlIp === urlIp
+          && Array.isArray(prevState.last.groups)
+          && prevState.last.groups.includes(only.group)
+          && onlyPrev
+          && onlyPrev.bounces >= 1
+          && isBounce(only, onlyPrev)
+        ) {
+          markFlap(only);
+          changed = [];
+        }
+      }
+    }
+
+    const picked = pickTargetGroup(urlIp, results, prevState, changed);
+
+    const changedSet = new Set(changed.map((r) => r.group));
     const nextM = Object.assign({}, prevState.m);
     for (let i = 0; i < results.length; i++) {
       const r = results[i];
       const prevEntry = prevState.m[r.group];
-      const sameExit = Boolean(prevEntry && (prevEntry.ip || '') === (r.ip || ''));
-      const urlIps = sameExit && Array.isArray(prevEntry.urlIps)
-        ? prevEntry.urlIps.slice(-__KV_URLIPS_MAX)
-        : [];
-      nextM[r.group] = { ip: r.ip, err: r.err, ts: now, urlIps };
-    }
-    if (picked.targets.length && picked.reason !== 'multi_diff' && urlIp) {
-      for (let i = 0; i < picked.targets.length; i++) {
-        const g = picked.targets[i].group;
-        if (nextM[g] && !nextM[g].urlIps.includes(urlIp)) {
-          nextM[g].urlIps = nextM[g].urlIps.concat(urlIp).slice(-__KV_URLIPS_MAX);
-        }
+      const prevKnown = prevKnownIps(prevEntry);
+      let nextPool;
+      if (r.group in learnedPools) {
+        nextPool = learnedPools[r.group];
+      } else if (!changedSet.has(r.group) && r.ip && prevKnown.includes(r.ip)) {
+        nextPool = prevKnown.slice(-__KV_POOL_MAX);
+      } else if (r.ip) {
+        nextPool = [r.ip];
+      } else {
+        nextPool = [];
       }
+      let nextBounces = 0;
+      if (r.group in learnedPools) {
+        nextBounces = 0;
+      } else if (isBounce(r, prevEntry)) {
+        nextBounces = Math.min((prevEntry.bounces || 0) + 1, 10);
+      } else if (r.ip && prevEntry && prevEntry.ip === r.ip) {
+        nextBounces = prevEntry.bounces || 0;
+      }
+      const nextRecent = appendRecent(prevEntry, r.ip, now);
+      nextM[r.group] = { ip: r.ip, err: r.err, errNode: r.errNode, pool: nextPool, bounces: nextBounces, recent: nextRecent, ts: now };
     }
     const nextLast = picked.targets.length && picked.reason !== 'multi_diff'
       ? { groups: picked.targets.map((r) => r.group), group: picked.targets[0].group, urlIp, ts: now }
-      : prevState.last;
+      : (picked.reason === 'unmatched' ? null : prevState.last);
     kvSave(ctx, { v: 1, m: nextM, last: nextLast }, now);
 
     const urlLocal = urlIp ? safeLookupIP(ctx, urlIp) : null;
@@ -555,8 +691,9 @@ async function main(ctx, t0) {
       body = tplSingleGroup({ targets: picked.targets, primary, info, local, urlIp, entryInfo, rawJson, urlLocal });
       if (debugOn) {
         debugLine = (Date.now() - t0) + 'ms · ' + picked.reason + ':' + body['策略组']
-          + (primary.fbVia ? ' · fb=' + primary.fbVia : '')
-          + (primary.ippureErr ? ' · ippure=' + __trunc(primary.ippureErr, 40) : '')
+          + (!primary.ip && primary.err ? ' · err=' + __trunc(primary.err, 80) : '')
+          + (primary.ip && primary.fbVia ? ' · fb=' + primary.fbVia : '')
+          + (primary.ip && primary.ippureErr ? ' · ippure=' + __trunc(primary.ippureErr, 40) : '')
           + (urlIp ? ' · urlIp=' + urlIp : '');
       }
     } else if (picked.reason === 'multi_diff') {
@@ -584,6 +721,9 @@ async function main(ctx, t0) {
       if (debugOn) {
         debugLine = (Date.now() - t0) + 'ms · unmatched' + (urlIp ? ' · urlIp=' + urlIp : '');
       }
+    }
+    if (debugOn && flapGroups.length) {
+      debugLine += ' · flap=' + flapGroups.join(',');
     }
   } else {
     const ip = urlIp || rawQuery || '';
