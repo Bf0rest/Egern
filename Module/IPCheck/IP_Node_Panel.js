@@ -1,6 +1,6 @@
 // IP Check 所点节点版：点哪个策略组/节点，就看哪个的出口
 // 需将 Egern「IP 信息 URL」显式设为 http://ip-api.com/json/${ip}?lang=zh-CN&nc=1（留空会走原生面板）
-// 策略组识别：① ${ip} 精确匹配 ② 对比 ctx.storage 唯一/收敛/粘性变化 ③ 同入口连点沿用；未命中仅展示入口信息与提示
+// 策略组识别：① ${ip} 精确匹配 ② 对比 ctx.storage 唯一/收敛变化（多出口池抑抖）③ 30s 内同入口连点沿用；冲突或未命中拒猜
 // 纯净度：优先经策略组查 my.ippure.com（钉 v4），失败自动回退双栈竞速（cloudflare.com / api64.ipify.org）
 
 // ==================== 1. CONFIG & TEXT ====================
@@ -26,8 +26,9 @@ const TEXT = {
   purityIpv6: '仅支持IPV4评分',
   purityFailed: '未测得',
   unmatchedTip: '请先切换至目标节点，并确认所在策略组已填入模块变量',
-  missingIpPlain: '没读到出口 IP\n请将 IP 信息 URL 设为 http://ip-api.com/json/${ip}?lang=zh-CN&nc=1',
-  missingIpEntry: '没读到节点 IP',
+  noGroupsTip: '请在模块变量中填写至少一个手动选择策略组',
+  conflictTip: '检测到多个策略组同时变动，请确认均为手动选择组并单次切换后重试',
+  missingUrlIpTip: '未读到节点 IP，请将 IP 信息 URL 设为 http://ip-api.com/json/${ip}?lang=zh-CN&nc=1',
   probeFailReset: '请求失败（连接中断）',
   probeFailTimeout: '请求失败（连接超时）',
   probeFailRefused: '请求失败（拒绝连接）',
@@ -379,19 +380,7 @@ function pickTargetGroup(urlIp, results, prevState, filteredChanged) {
     if (changed.every((r) => !r.ip)) {
       return { targets: changed, reason: 'diff' };
     }
-    if (urlIp && prevState && prevState.last && prevState.last.urlIp === urlIp && Array.isArray(prevState.last.groups) && prevState.last.groups.length) {
-      const sticky = changed.filter((r) => prevState.last.groups.includes(r.group));
-      if (sticky.length >= 1) {
-        const stickyIps = [...new Set(sticky.map((r) => r.ip).filter(Boolean))];
-        if (stickyIps.length === 1 && sticky.every((r) => r.ip === stickyIps[0])) {
-          return { targets: results.filter((r) => r.ip === stickyIps[0]), reason: 'diff' };
-        }
-        if (sticky.every((r) => !r.ip)) {
-          return { targets: sticky, reason: 'diff' };
-        }
-      }
-    }
-    return { targets: changed, reason: 'multi_diff' };
+    return { targets: changed, reason: 'conflict' };
   }
 
   if (changed.length === 0 && prevState && prevState.last && Array.isArray(prevState.last.groups) && prevState.last.groups.length) {
@@ -424,11 +413,13 @@ function buildIpFields(target, info, local) {
     fields['出口'] = parts.join(' · ');
     fields['互联网服务提供商'] = info.org || info.isp || '未知';
     if (info.as) fields['网络编号'] = info.as;
-    const types = [];
-    if (info.hosting) types.push(TEXT.typeHosting);
-    if (info.proxy) types.push(TEXT.typeProxy);
-    if (info.mobile) types.push(TEXT.typeMobile);
-    fields['IP类型'] = types.length ? types.join('、') : TEXT.typeNormal;
+    if ('hosting' in info || 'proxy' in info || 'mobile' in info) {
+      const types = [];
+      if (info.hosting) types.push(TEXT.typeHosting);
+      if (info.proxy) types.push(TEXT.typeProxy);
+      if (info.mobile) types.push(TEXT.typeMobile);
+      fields['IP类型'] = types.length ? types.join('、') : TEXT.typeNormal;
+    }
   } else if (local && local.country) {
     fields['出口'] = flagOf(local.country) + countryName(local.country);
     if (local.organization) fields['互联网服务提供商'] = local.organization;
@@ -460,37 +451,14 @@ function buildGroupFields(r, info, local) {
   return fields;
 }
 
-function hasZhGeo(rawJson, urlIp) {
-  return Boolean(
-    rawJson && typeof rawJson === 'object'
-    && rawJson.status === 'success'
-    && (!rawJson.query || String(rawJson.query) === urlIp)
-    && /[\u4e00-\u9fff]/.test(String(rawJson.country || ''))
-  );
-}
-
-function formatEntry(urlIp, entryInfo, rawJson, local) {
+function formatEntry(urlIp, rawJson, local) {
   const parts = [];
-  if (entryInfo && typeof entryInfo === 'object' && entryInfo.status === 'success') {
-    if (entryInfo.country) parts.push(entryInfo.country);
-    if (entryInfo.regionName && entryInfo.regionName !== entryInfo.country) parts.push(entryInfo.regionName);
-    if (entryInfo.city && entryInfo.city !== entryInfo.regionName) parts.push(entryInfo.city);
-    const org = entryInfo.org || entryInfo.isp;
-    if (org) parts.push(org);
-  } else if (rawJson && typeof rawJson === 'object' && rawJson.status === 'success' && (!rawJson.query || String(rawJson.query) === urlIp)) {
+  if (rawJson && typeof rawJson === 'object' && rawJson.status === 'success' && (!rawJson.query || String(rawJson.query) === urlIp)) {
     const cName = rawJson.countryCode ? countryName(rawJson.countryCode, rawJson.country) : rawJson.country;
     if (cName) parts.push(cName);
     if (rawJson.regionName && rawJson.regionName !== rawJson.country) parts.push(rawJson.regionName);
     if (rawJson.city && rawJson.city !== rawJson.regionName) parts.push(rawJson.city);
     const org = rawJson.org || rawJson.isp;
-    if (org) parts.push(org);
-  } else if (rawJson && typeof rawJson === 'object' && rawJson.success === true && (!rawJson.ip || String(rawJson.ip) === urlIp)) {
-    const cName = rawJson.country_code ? countryName(rawJson.country_code, rawJson.country) : rawJson.country;
-    if (cName) parts.push(cName);
-    if (rawJson.region && rawJson.region !== rawJson.country) parts.push(rawJson.region);
-    if (rawJson.city && rawJson.city !== rawJson.region) parts.push(rawJson.city);
-    const conn = rawJson.connection || {};
-    const org = conn.org || conn.isp;
     if (org) parts.push(org);
   } else if (local && local.country) {
     parts.push(countryName(local.country));
@@ -499,27 +467,21 @@ function formatEntry(urlIp, entryInfo, rawJson, local) {
   return parts.length ? urlIp + '\n' + parts.join(' · ') : urlIp;
 }
 
-function tplSingleGroup({ targets, primary, info, local, urlIp, entryInfo, rawJson, urlLocal }) {
+function tplSingleGroup({ targets, primary, info, local, urlIp, rawJson, urlLocal }) {
   const body = { '策略组': targets.map((r) => r.group).join(' / ') };
   Object.assign(body, buildGroupFields(primary, info, local));
   if (urlIp && urlIp !== primary.ip) {
-    body['节点入口'] = formatEntry(urlIp, entryInfo, rawJson, urlLocal);
+    body['节点入口'] = formatEntry(urlIp, rawJson, urlLocal);
   }
   return body;
 }
 
-function tplMultiDiff({ targets, infos, locals, urlIp, entryInfo, rawJson, urlLocal }) {
-  const body = {};
-  for (let i = 0; i < targets.length; i++) {
-    const r = targets[i];
-    const sub = buildGroupFields(r, infos[i], locals[i]);
-    for (const [k, v] of Object.entries(sub)) {
-      body['「' + r.group + '」' + k] = v;
-    }
+function tplConflict({ targets, urlIp, rawJson, urlLocal }) {
+  const body = { '冲突策略组': targets.map((r) => r.group).join('、') };
+  if (urlIp) {
+    body['所点入口'] = formatEntry(urlIp, rawJson, urlLocal);
   }
-  if (urlIp && !targets.some((r) => r.ip === urlIp)) {
-    body['所点入口'] = formatEntry(urlIp, entryInfo, rawJson, urlLocal);
-  }
+  body['提示'] = TEXT.conflictTip;
   return body;
 }
 
@@ -532,16 +494,22 @@ function tplUnmatched({ entryIp, entryInfo, entryLocal }) {
       else if (k === '出口') body['入口归属'] = v;
       else body[k] = v;
     }
+    body['提示'] = TEXT.unmatchedTip;
   } else {
-    body['当前所点'] = TEXT.missingIpEntry;
+    body['提示'] = TEXT.missingUrlIpTip;
   }
-  body['提示'] = TEXT.unmatchedTip;
   return body;
 }
 
-function tplPlainIp({ ip, info, local }) {
-  if (!ip) return { '当前所点': TEXT.missingIpPlain };
-  return buildIpFields(ip, info, local);
+function tplNoGroups({ urlIp, rawJson, urlLocal }) {
+  const body = {};
+  if (urlIp) {
+    body['节点入口'] = formatEntry(urlIp, rawJson, urlLocal);
+    body['提示'] = TEXT.noGroupsTip;
+  } else {
+    body['提示'] = TEXT.missingUrlIpTip;
+  }
+  return body;
 }
 
 function tplError({ err, reqUrl }) {
@@ -572,16 +540,14 @@ async function main(ctx, t0) {
   if (ctx && ctx.response) {
     try { rawJson = JSON.parse(await ctx.response.text()); } catch (_) {}
   }
-  const rawQuery = rawJson && typeof rawJson === 'object'
-    ? String(rawJson.query || rawJson.ip || '')
-    : '';
 
   let rawUrlIp = '';
   try {
-    const m = reqUrl.match(/(?:ip-api\.com\/json\/|ipwho\.is\/)([^/?#]+)/);
+    const m = reqUrl.match(/ip-api\.com\/json\/([^/?#]+)/);
     if (m) rawUrlIp = decodeURIComponent(m[1]);
   } catch (_) {}
   const urlIp = rawUrlIp && !rawUrlIp.includes('${') ? rawUrlIp : '';
+  const urlLocal = urlIp ? safeLookupIP(ctx, urlIp) : null;
 
   const groups = String((ctx && ctx.env && ctx.env.GROUPS) || '')
     .split(/[,，、;；\n]+/).map((x) => x.trim()).filter(Boolean).slice(0, 8);
@@ -671,24 +637,18 @@ async function main(ctx, t0) {
       const nextRecent = appendRecent(prevEntry, r.ip, now);
       nextM[r.group] = { ip: r.ip, err: r.err, errNode: r.errNode, pool: nextPool, bounces: nextBounces, recent: nextRecent, ts: now };
     }
-    const nextLast = picked.targets.length && picked.reason !== 'multi_diff'
+    const nextLast = picked.targets.length && picked.reason !== 'conflict'
       ? { groups: picked.targets.map((r) => r.group), group: picked.targets[0].group, urlIp, ts: now }
-      : (picked.reason === 'unmatched' ? null : prevState.last);
+      : null;
     kvSave(ctx, { v: 1, m: nextM, last: nextLast }, now);
-
-    const urlLocal = urlIp ? safeLookupIP(ctx, urlIp) : null;
 
     if (picked.reason === 'exact' || picked.reason === 'diff' || picked.reason === 'repeat') {
       const primary = picked.targets.find((r) => r.ippure && typeof r.ippure.fraudScore === 'number')
         || picked.targets.find((r) => r.ip)
         || picked.targets[0];
-      const needEntryFetch = Boolean(urlIp && urlIp !== primary.ip && !hasZhGeo(rawJson, urlIp));
-      const [info, entryInfo] = await Promise.all([
-        primary.ip ? fetchInfo(ctx, primary.ip) : Promise.resolve(null),
-        needEntryFetch ? fetchInfo(ctx, urlIp) : Promise.resolve(null),
-      ]);
+      const info = primary.ip ? await fetchInfo(ctx, primary.ip) : null;
       const local = primary.ip ? safeLookupIP(ctx, primary.ip) : null;
-      body = tplSingleGroup({ targets: picked.targets, primary, info, local, urlIp, entryInfo, rawJson, urlLocal });
+      body = tplSingleGroup({ targets: picked.targets, primary, info, local, urlIp, rawJson, urlLocal });
       if (debugOn) {
         debugLine = (Date.now() - t0) + 'ms · ' + picked.reason + ':' + body['策略组']
           + (!primary.ip && primary.err ? ' · err=' + __trunc(primary.err, 80) : '')
@@ -696,28 +656,17 @@ async function main(ctx, t0) {
           + (primary.ip && primary.ippureErr ? ' · ippure=' + __trunc(primary.ippureErr, 40) : '')
           + (urlIp ? ' · urlIp=' + urlIp : '');
       }
-    } else if (picked.reason === 'multi_diff') {
-      const needEntryFetch = Boolean(urlIp && !picked.targets.some((r) => r.ip === urlIp) && !hasZhGeo(rawJson, urlIp));
-      const [infos, entryInfo] = await Promise.all([
-        Promise.all(picked.targets.map((r) => (r.ip ? fetchInfo(ctx, r.ip) : Promise.resolve(null)))),
-        needEntryFetch ? fetchInfo(ctx, urlIp) : Promise.resolve(null),
-      ]);
-      const locals = picked.targets.map((r) => (r.ip ? safeLookupIP(ctx, r.ip) : null));
-      body = tplMultiDiff({ targets: picked.targets, infos, locals, urlIp, entryInfo, rawJson, urlLocal });
+    } else if (picked.reason === 'conflict') {
+      body = tplConflict({ targets: picked.targets, urlIp, rawJson, urlLocal });
       if (debugOn) {
-        debugLine = (Date.now() - t0) + 'ms · multi_diff · '
-          + picked.targets.map((r) => r.group + ':' + (r.ip ? (r.fbVia || 'ippure') : 'fail')).join(',');
+        debugLine = (Date.now() - t0) + 'ms · conflict · '
+          + picked.targets.map((r) => r.group).join(',');
       }
     } else {
-      const entryIp = urlIp || rawQuery || '';
-      let entryInfo = null;
-      if (entryIp) {
-        entryInfo = await fetchInfo(ctx, entryIp);
-        if (!entryInfo || entryInfo.status !== 'success') {
-          entryInfo = (rawJson && typeof rawJson === 'object') ? rawJson : null;
-        }
-      }
-      body = tplUnmatched({ entryIp, entryInfo, entryLocal: entryIp ? safeLookupIP(ctx, entryIp) : null });
+      const entryInfo = (urlIp && rawJson && typeof rawJson === 'object' && rawJson.status === 'success' && (!rawJson.query || String(rawJson.query) === urlIp))
+        ? rawJson
+        : null;
+      body = tplUnmatched({ entryIp: urlIp, entryInfo, entryLocal: urlLocal });
       if (debugOn) {
         debugLine = (Date.now() - t0) + 'ms · unmatched' + (urlIp ? ' · urlIp=' + urlIp : '');
       }
@@ -726,18 +675,9 @@ async function main(ctx, t0) {
       debugLine += ' · flap=' + flapGroups.join(',');
     }
   } else {
-    const ip = urlIp || rawQuery || '';
-    const ipSource = urlIp ? 'url' : (rawQuery ? 'rawQuery' : 'none');
-    let info = null;
-    if (ip) {
-      info = await fetchInfo(ctx, ip);
-      if (!info || info.status !== 'success') {
-        info = (rawJson && typeof rawJson === 'object') ? rawJson : null;
-      }
-    }
-    body = tplPlainIp({ ip, info, local: ip ? safeLookupIP(ctx, ip) : null });
+    body = tplNoGroups({ urlIp, rawJson, urlLocal });
     if (debugOn) {
-      debugLine = (Date.now() - t0) + 'ms · ' + (ip ? ipSource + ' · ip=' + ip : 'none');
+      debugLine = (Date.now() - t0) + 'ms · no_groups' + (urlIp ? ' · urlIp=' + urlIp : '');
     }
   }
 
