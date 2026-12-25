@@ -1,4 +1,4 @@
-// IP Check 所点节点版：点哪个策略组/节点，就看哪个的出口
+// IP信息面板增强：点哪个策略组/节点，就看哪个的出口
 // 需将 Egern「IP 信息 URL」显式设为 http://ip-api.com/json/${ip}?lang=zh-CN&nc=1（留空会走原生面板）
 // 策略组识别：① ${ip} 精确匹配 ② 对比 ctx.storage 唯一/收敛变化（多出口池抑抖）③ 30s 内同入口连点沿用；冲突或未命中拒猜
 // 纯净度：优先经策略组查 my.ippure.com（钉 v4），失败自动回退双栈竞速（cloudflare.com / api64.ipify.org）
