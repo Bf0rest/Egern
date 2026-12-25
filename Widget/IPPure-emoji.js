@@ -1,16 +1,14 @@
 // 环境变量（在小组件配置里按需填写，留空 = 默认档）：
 //
 //   GROUP     —— 策略组名称（留空 = DIRECT）
-//   THEME     —— 浅色 = 使用浅色配色（留空 = 深色）
+//   THEME     —— 留空 / 自动 = 跟随 Egern 外观；深色 / 浅色 = 手动固定配色
 //   STYLE     —— 透明 = 透明背景（需配合主屏透明风格使用，且只在主屏页面生效）
 //   IP        —— 隐藏 = 隐藏 IP 中段信息；测试 = IP 用 255.255.255.255 占位（看最宽地址的排版）
 //   EGG       —— 开 = 彩蛋（锁屏方形档显示图标）
 
-const __TM_URL = 'http://www.gstatic.com/generate_204';
-const __TM_TIMEOUT = 3000;
-
 const __SCORE_URL = 'https://my.ippure.com/v1/info';
 const __SCORE_TIMEOUT = 6000;
+const __TRACE_TIMEOUT = 3000;
 
 const __ASN_URL = 'https://stat.ripe.net/data/as-overview/data.json?resource=AS';
 const __ASN_TTL = 30 * 24 * 3600000;
@@ -18,62 +16,35 @@ const __ASN_KEY = 'ippure_asn';
 const __ASN_MAX = 32;
 
 const __D_V4 = 'https://1.1.1.1/cdn-cgi/trace';
-const __D_V6 = 'https://[2606:4700:4700::1111]/cdn-cgi/trace';
 
-const __CHART_KEY = 'ippure_chart';
-const __CHART_MAX = 40;
-const __CHART_CAP = 400;
-const __CHART_GAP_SOLID = 8;
-const __CHART_MIN_H = 3;
-const __CHART_R_SOLID = 3;
-const __CHART_DUAL_MIN_DIFF = 20;
-const __CHART_BACK_OP = 0.2;
-const __CHART_BAR = {
-  dark: '#34D399',
-  light: '#0071E3'
-};
+const __BAR_W = 312;
+const __BAR_W_XL = 688;
+const __BAR_H = 16;
 
-const __CHART_W_SM = 134;
-const __CHART_H_SM = 69.5;
-const __CHART_H_SM_V6 = 67.5;
-const __CHART_W_MID = 316;
-const __CHART_W_LARGE = 316;
-const __CHART_W_XL = 687.5;
-const __CHART_H_MID = 66;
-const __CHART_H_MID_V6 = 76;
-const __CHART_H_LARGE = 80;
-const __CHART_H_XL = 71;
-
-const __ISP_MAX = { large: 275, rect: 150, inline: 200 };
+const __ISP_MAX = { mid: 180, large: 260, rect: 150, inline: 200 };
 const __RISK_CUTS = [15, 25, 40, 50, 70];
+const __RISK_LABELS = ['极低风险', '低风险', '中低风险', '中等风险', '偏高风险', '高风险'];
 const __RISK_COLORS = {
   dark: ['#22C55E', '#84CC16', '#EAB308', '#F59E0B', '#F97316', '#DC2626'],
-  light: ['#0066CC', '#1D7FD1', '#EAB308', '#F59E0B', '#F97316', '#DC2626']
+  light: ['#15803D', '#4D7C0F', '#A16207', '#C25E00', '#C2410C', '#DC2626']
+};
+const __RISK_BAR_COLORS = {
+  dark: ['#22C55E', '#84CC16', '#EAB308', '#F59E0B', '#F97316', '#DC2626'],
+  light: ['#16A34A', '#65A30D', '#CA8A04', '#D97706', '#EA580C', '#DC2626']
 };
 const __RISK_KEYS = ['house', 'sparkles', 'neutral', 'thinking', 'warning', 'poop'];
 
 const __THEME = {
-  dark: { bgTop: '#0C0D0F', bgBottom: '#141619', text: '#F8FAFC', secondary: '#94A3B8', muted: '#64748B' },
-  light: { bgTop: '#FFFFFE', bgBottom: '#FFFFFE', text: '#181a20', secondary: '#707a8a', muted: '#929aa5' }
+  dark: { bgTop: '#0C0D0F', bgBottom: '#141619', text: '#F8FAFC', secondary: '#94A3B8', muted: '#64748B', track: '#FFFFFF1F' },
+  light: { bgTop: '#FFFFFE', bgBottom: '#FFFFFE', text: '#181a20', secondary: '#707a8a', muted: '#929aa5', track: '#0F172A1A' }
 };
 const __SEM = {
   dark: { good: '#34D399', warn: '#FACC15' },
-  light: { good: '#0071E3', warn: '#E78B09' }
+  light: { good: '#047857', warn: '#B45309' }
 };
 const __MONO_TEXT = '#FFFFFF';
 const __MONO = { hi: 1, mid: 0.72, weak: 0.5, faint: 0.34 };
-
 const __WT = { light: 'light', med: 'medium', semi: 'semibold', bold: 'bold' };
-const __SZ = {
-  smBadge: 8,
-  smDot: 2,
-  dotPair: 5,
-  midDot: 4,
-  midBadge: 10,
-  rectIp: 16,
-  rectSub: 12
-};
-
 const __DASH = '--';
 
 function __finiteScore(raw) {
@@ -155,10 +126,10 @@ function __ispText(asn, org, slot, px) {
   let name = String(org || '').replace(/\s+/g, ' ').trim();
   const bare = /^(?:as\s*)?(\d+)$/i.exec(name);
   if (bare && num && bare[1] === num) name = '';
-  if (slot === 'mid' || slot === 'net') return (num ? 'AS' + num : name) || null;
+  if (slot === 'net') return (num ? 'AS' + num : name) || null;
   const text = name || (num ? 'AS' + num : '');
   if (!text) return null;
-  const size = px || (slot === 'inline' ? 17 : 12);
+  const size = px || (slot === 'inline' ? 17 : (slot === 'mid' ? 10 : 12));
   const max = __ISP_MAX[slot] || __ISP_MAX.large;
   if (__txtW(text, size) <= max) return text;
   let cut = text;
@@ -203,6 +174,16 @@ function __maskIp(ip) {
   return s;
 }
 
+function __fmtIp(ip) {
+  const s = String(ip === undefined || ip === null ? '' : ip).trim();
+  if (!s) return '';
+  if (s.indexOf(':') >= 0 && s.length > 18) {
+    const g = s.split(':').filter((x) => x !== '');
+    if (g.length >= 3) return g.slice(0, 2).join(':') + '…' + g[g.length - 1];
+  }
+  return s;
+}
+
 function __traceIp(p) {
   if (!p || !p.ok || !p.text) return null;
   const m = /(?:^|\n)ip=([^\n\r]+)/.exec(String(p.text));
@@ -210,8 +191,21 @@ function __traceIp(p) {
   return /^[0-9a-fA-F:.]+$/.test(v) && v.length >= 3 ? v : null;
 }
 
-function __r2(n) {
-  return String(Math.round(n * 100) / 100);
+function __lerpHex(a, b, f) {
+  const ha = String(a).replace('#', '');
+  const hb = String(b).replace('#', '');
+  const ch = (i) => {
+    const va = parseInt(ha.slice(i, i + 2), 16);
+    const vb = parseInt(hb.slice(i, i + 2), 16);
+    return Math.round(va + (vb - va) * f).toString(16).padStart(2, '0');
+  };
+  return ('#' + ch(0) + ch(2) + ch(4)).toUpperCase();
+}
+
+function __barColorAt(pal, t) {
+  const c = Math.max(0, Math.min(1, t)) * (pal.length - 1);
+  const i = Math.min(pal.length - 2, Math.floor(c));
+  return __lerpHex(pal[i], pal[i + 1], c - i);
 }
 
 const __RISK_ICONS = {
@@ -223,7 +217,6 @@ const __RISK_ICONS = {
   poop: 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA0NCA0NCI+CiAgPHBhdGggZD0iTTIyLDQ0YTMzLjA5LDMzLjA5LDAsMCwxLTguNjQtMS4wNiwyMywyMywwLDAsMS02Ljg0LTNBMTQuNDksMTQuNDksMCwwLDEsMiwzNS40NGExMC44LDEwLjgsMCwwLDEtMS42LTUuNzIsNy42Myw3LjYzLDAsMCwxLDEuNzQtNS4xM0ExMC43MywxMC43MywwLDAsMSw3LDIxLjQ5YTEyLjMsMTIuMywwLDAsMS0uMTUtMS44OCw4LjM3LDguMzcsMCwwLDEsMS41MS01LjA5LDguMDcsOC4wNywwLDAsMSw0LjM1LTIuODl2LS40YTEzLjExLDEzLjExLDAsMCwxLC44NC01LDguMTIsOC4xMiwwLDAsMSwyLjg2LTMuNDlBMjIuNzEsMjIuNzEsMCwwLDEsMjIsMGExNi42OSwxNi42OSwwLDAsMCwuMzMsMy43MywzLjY0LDMuNjQsMCwwLDAsMS4xOCwyLjA4LDUuNTksNS41OSwwLDAsMCwyLjQyLDFMMjcsN0ExMS4yMywxMS4yMywwLDAsMSwzMi40LDkuMjRhNS4yOCw1LjI4LDAsMCwxLDEuNjYsNC4wOSw2LDYsMCwwLDEtLjEsMS4wNSwxMC4xNywxMC4xNywwLDAsMS0uMjQsMS4xNSw3LDcsMCwwLDEsMy4yLDIuMzgsNy4xLDcuMSwwLDAsMSwxLjI2LDMuOTQsMTAsMTAsMCwwLDEsNCwzLjI4LDcuODgsNy44OCwwLDAsMSwxLjQzLDQuNTlBMTAuOCwxMC44LDAsMCwxLDQyLDM1LjQ0LDE0LjYzLDE0LjYzLDAsMCwxLDM3LjQ3LDQwYTIzLDIzLDAsMCwxLTYuODUsM0EzMywzMywwLDAsMSwyMiw0NFpNMTYsMjguNzVhNC41LDQuNSwwLDAsMCwyLjM4LS42NSw0Ljk0LDQuOTQsMCwwLDAsMS43MS0xLjcyLDQuNjYsNC42NiwwLDAsMCwwLTQuNzUsNSw1LDAsMCwwLTEuNzEtMS43MSw0LjY2LDQuNjYsMCwwLDAtNC43NSwwLDQuOTQsNC45NCwwLDAsMC0xLjcyLDEuNzEsNC42Niw0LjY2LDAsMCwwLDAsNC43NUE0Ljg5LDQuODksMCwwLDAsMTMuNiwyOC4xLDQuNTQsNC41NCwwLDAsMCwxNiwyOC43NVptMC0yLjU0YTIuMiwyLjIsMCwwLDEsMC00LjQsMi4xNiwyLjE2LDAsMCwxLDEuNTYuNjQsMi4yMSwyLjIxLDAsMCwxLDAsMy4xMkEyLjE5LDIuMTksMCwwLDEsMTYsMjYuMjFabTYsMTIuMzVBOC44NSw4Ljg1LDAsMCwwLDI1LDM4LjA1YTkuODcsOS44NywwLDAsMCwyLjYxLTEuMzksNy4yLDcuMiwwLDAsMCwxLjg1LTEuOTQsMy45LDMuOSwwLDAsMCwuNjktMi4xNCwxLjQ3LDEuNDcsMCwwLDAtLjI2LS45MS44OS44OSwwLDAsMC0uODgtLjI2Yy0xLjQ1LjE5LTIuNjkuMzItMy43Mi40MXMtMi4xMS4xMi0zLjI0LjEyLTIuMTksMC0zLjIzLS4xMi0yLjI4LS4yMi0zLjczLS40MWEuODkuODksMCwwLDAtLjg4LjI2LDEuNDcsMS40NywwLDAsMC0uMjYuOTEsMy45LDMuOSwwLDAsMCwuNjksMi4xNCw3LjIsNy4yLDAsMCwwLDEuODUsMS45NCw5Ljg3LDkuODcsMCwwLDAsMi42MSwxLjM5QTguODUsOC44NSwwLDAsMCwyMiwzOC41NlptNi05LjgxYTQuNTMsNC41MywwLDAsMCwyLjM4LS42NSw0Ljk0LDQuOTQsMCwwLDAsMS43MS0xLjcyLDQuNjYsNC42NiwwLDAsMCwwLTQuNzUsNSw1LDAsMCwwLTEuNzEtMS43MSw0LjY2LDQuNjYsMCwwLDAtNC43NSwwLDQuOTQsNC45NCwwLDAsMC0xLjcyLDEuNzEsNC42Niw0LjY2LDAsMCwwLDAsNC43NSw0Ljg5LDQuODksMCwwLDAsMS43MiwxLjcyQTQuNTQsNC41NCwwLDAsMCwyOCwyOC43NVptMC0yLjU0YTIuMTksMi4xOSwwLDAsMS0xLjU1LS42NCwyLjIsMi4yLDAsMSwxLDEuNTUuNjRaIiBmaWxsPSIjZmZmIi8+Cjwvc3ZnPgo='
 };
 
-
 async function __render(ctx) {
   const strategyGroup = ctx.env.GROUP || 'DIRECT';
   const widgetFamily = ctx.widgetFamily || 'systemLarge';
@@ -231,21 +224,35 @@ async function __render(ctx) {
   const ipWide = String(ctx.env.IP || '').trim() === '测试';
   let ipStatus = 0;
   let ipMs = null;
+  let ipErr = '';
+  let ipRetry = 0;
+  let fbErr = '';
 
   const eggRaw = String(ctx.env.EGG || '').trim().toLowerCase();
   const egg = ['开', 'on', 'true', '1'].indexOf(eggRaw) >= 0;
 
   const themeRaw = String(ctx.env.THEME || '').trim().toLowerCase();
   const isLight = themeRaw === 'light' || themeRaw === 'paper' || themeRaw === '浅色' || themeRaw === '纸白';
+  const isDark = themeRaw === 'dark' || themeRaw === '深色';
+  const isAuto = !isLight && !isDark;
 
   const styleRaw = String(ctx.env.STYLE || '').trim().toLowerCase();
   const isGlass = styleRaw === 'glass' || styleRaw === '透明';
 
-  const C = __THEME[isLight ? 'light' : 'dark'];
-  const G = __SEM[isLight ? 'light' : 'dark'].good;
-  const W = __SEM[isLight ? 'light' : 'dark'].warn;
+  const adaptive = isGlass || isAuto;
+  const pick = (dk, lt) => adaptive ? { light: lt, dark: dk } : (isLight ? lt : dk);
+  const C = {
+    bgTop: pick(__THEME.dark.bgTop, __THEME.light.bgTop),
+    bgBottom: pick(__THEME.dark.bgBottom, __THEME.light.bgBottom),
+    track: pick(__THEME.dark.track, __THEME.light.track),
+    text: pick(__THEME.dark.text, __THEME.light.text),
+    secondary: pick(__THEME.dark.secondary, __THEME.light.secondary),
+    muted: pick(__THEME.dark.muted, __THEME.light.muted)
+  };
+  const G = pick(__SEM.dark.good, __SEM.light.good);
+  const W = pick(__SEM.dark.warn, __SEM.light.warn);
   const bg = isGlass ? {} : (isLight
-    ? { backgroundColor: C.bgTop }
+    ? { backgroundColor: __THEME.light.bgTop }
     : { backgroundGradient: { type: 'linear', colors: [C.bgTop, C.bgBottom], startPoint: { x: 0.5, y: 0 }, endPoint: { x: 0.5, y: 1 } } });
 
   const now = Date.now();
@@ -282,151 +289,58 @@ async function __render(ctx) {
     kvSave(k, m, cap);
   };
 
-  async function probeOnce(url, policy, timeout, isHead) {
+  async function probeOnce(url, policy, timeout) {
     const t0 = Date.now();
     try {
-      const opts = { policy: policy, timeout: timeout, redirect: 'manual' };
-      const r = (isHead === true && typeof ctx.http.head === 'function')
-        ? await ctx.http.head(url, opts)
-        : await ctx.http.get(url, opts);
+      const r = await ctx.http.get(url, { policy: policy, timeout: timeout, redirect: 'manual' });
       const ok = !!(r && r.status > 0);
       let text = '';
-      if (isHead !== true && ok && r.text) { try { text = await r.text(); } catch (_) {} }
-      return { ms: Date.now() - t0, ok: ok, status: (r && r.status) || 0, text: text };
-    } catch (_) {
-      return { ms: Date.now() - t0, ok: false, status: 0, text: '' };
+      if (ok && r.text) { try { text = await r.text(); } catch (_) {} }
+      return { ms: Date.now() - t0, ok: ok, status: (r && r.status) || 0, text: text, err: '' };
+    } catch (e) {
+      return { ms: Date.now() - t0, ok: false, status: 0, text: '', err: String((e && e.message) || e || '').slice(0, 120) };
     }
   }
 
-  async function fetchScore() {
+  async function fetchScoreOnce() {
     const t0 = Date.now();
     try {
       const r = await ctx.http.get(__SCORE_URL, { policy: strategyGroup, timeout: __SCORE_TIMEOUT });
       ipStatus = (r && r.status) || 0;
       ipMs = Date.now() - t0;
+      ipErr = '';
       if (!r || r.status !== 200) return null;
       const body = await r.json();
       if (!__usableMeta(body)) return null;
       const s = __finiteScore(body.fraudScore);
       body.fraudScore = (s === null ? null : Math.max(0, Math.min(100, s)));
       return body;
-    } catch (_) {
+    } catch (e) {
+      ipStatus = 0;
       ipMs = Date.now() - t0;
+      ipErr = String((e && e.message) || e || '').slice(0, 120);
       return null;
     }
   }
 
-  const drawChart = widgetFamily === 'systemSmall' || widgetFamily === 'systemMedium' || widgetFamily === 'systemLarge' || widgetFamily === 'systemExtraLarge';
-
-  const scoreTask = fetchScore();
-
-  let chartMs = null;
-  let chartHi = null;
-  if (drawChart) {
-    const p2 = await probeOnce(__TM_URL, strategyGroup, __TM_TIMEOUT, true);
-    const p3 = await probeOnce(__TM_URL, strategyGroup, __TM_TIMEOUT, true);
-    const ok = [p2, p3].filter((p) => p.ok && p.ms > 0).map((p) => p.ms);
-    if (ok.length) {
-      chartMs = Math.min.apply(null, ok);
-      chartHi = Math.max.apply(null, ok);
-    }
+  async function fetchScore() {
+    const first = await fetchScoreOnce();
+    if (first || ipStatus !== 0 || /timed?\s*out/i.test(ipErr)) return first;
+    ipRetry = 1;
+    return await fetchScoreOnce();
   }
 
-  const data = await scoreTask;
+  const data = await fetchScore();
   const dead = !data;
 
   let fbIp = null;
   if (dead) {
-    fbIp = __traceIp(await probeOnce(__D_V4, strategyGroup, __TM_TIMEOUT));
-    if (!fbIp) fbIp = __traceIp(await probeOnce(__D_V6, strategyGroup, __TM_TIMEOUT));
+    const fbRes = await probeOnce(__D_V4, strategyGroup, __TRACE_TIMEOUT);
+    fbIp = __traceIp(fbRes);
+    fbErr = fbRes.err || (fbRes.ok ? '' : 'status:' + fbRes.status);
   }
   const addr = (data && typeof data.ip === 'string') ? data.ip : fbIp;
   const isV6 = !!(typeof addr === 'string' && addr.indexOf(':') >= 0);
-
-  const chartBar = isLight ? __CHART_BAR.light : __CHART_BAR.dark;
-  const sample = (chartMs === null) ? null : { lo: Math.round(chartMs), hi: Math.round(chartHi === null ? chartMs : chartHi) };
-
-  let pts = [];
-  if (drawChart) {
-    const ring = kvGet(__CHART_KEY);
-    pts = (ring && Array.isArray(ring.pts) ? ring.pts : [])
-      .filter((p) => Array.isArray(p) && p.length >= 2 && typeof p[0] === 'number' && isFinite(p[0]))
-      .map((p) => {
-        const lo = (typeof p[1] === 'number' && isFinite(p[1]) && p[1] >= 0) ? p[1] : null;
-        const hi = (typeof p[2] === 'number' && isFinite(p[2]) && p[2] >= 0) ? p[2] : lo;
-        return [p[0], lo, hi];
-      });
-    pts.push([now, sample ? sample.lo : null, sample ? sample.hi : null]);
-    while (pts.length > __CHART_MAX) pts.shift();
-    kvSet(__CHART_KEY, { v: 1, pts: pts });
-  }
-
-  function chartSVG(values, w, h) {
-    const pitch = w / values.length;
-    const bar = pitch - __CHART_GAP_SOLID;
-    const back = [];
-    const body = [];
-    for (let i = 0; i < values.length; i++) {
-      const v = values[i];
-      if (!v) continue;
-      const x = __r2(i * pitch + __CHART_GAP_SOLID / 2);
-      const hi = (typeof v.hi === 'number' && v.hi > v.lo) ? v.hi : v.lo;
-      if (hi - v.lo >= __CHART_DUAL_MIN_DIFF) {
-        const hh = Math.max(__CHART_MIN_H, Math.max(0, Math.min(1, hi / __CHART_CAP)) * h);
-        back.push("<rect x='" + x + "' y='" + __r2(h - hh) + "' width='" + __r2(bar) + "' height='" + __r2(hh)
-          + "' rx='" + __r2(Math.min(__CHART_R_SOLID, hh / 2)) + "' fill='" + chartBar + "'/>");
-      }
-      const bh = Math.max(__CHART_MIN_H, Math.max(0, Math.min(1, v.lo / __CHART_CAP)) * h);
-      body.push("<rect x='" + x + "' y='" + __r2(h - bh) + "' width='" + __r2(bar) + "' height='" + __r2(bh)
-        + "' rx='" + __r2(Math.min(__CHART_R_SOLID, bh / 2)) + "' fill='" + chartBar + "'/>");
-    }
-    const backLayer = back.length ? "<g opacity='" + __CHART_BACK_OP + "'>" + back.join('') + "</g>" : '';
-    return "<svg xmlns='http://www.w3.org/2000/svg' width='" + __r2(w) + "' height='" + __r2(h) + "' viewBox='0 0 " + __r2(w) + " " + __r2(h) + "'>"
-      + backLayer + body.join('') + '</svg>';
-  }
-
-  function miniBadge(text, color) {
-    const node = {
-      type: 'stack',
-      direction: 'row',
-      padding: [2, 6, 2, 6],
-      borderRadius: 999,
-      children: [
-        { type: 'text', text: text, font: { size: __SZ.midBadge, weight: __WT.med }, textColor: color }
-      ]
-    };
-    if (/^#[0-9A-Fa-f]{6}$/.test(String(color))) node.backgroundColor = String(color) + '1F';
-    return node;
-  }
-
-  function chartRow(slots, h, w, noFlex) {
-    const tail = pts.slice(-slots);
-    const values = [];
-    for (let i = 0; i < slots - tail.length; i++) values.push(null);
-    for (let i = 0; i < tail.length; i++) {
-      const lo = tail[i][1];
-      const hi = tail[i][2];
-      values.push(lo === null ? null : { lo: lo, hi: (typeof hi === 'number' ? hi : lo) });
-    }
-    const row = {
-      type: 'stack',
-      direction: 'row',
-      alignItems: 'end',
-      children: [
-        { type: 'spacer' },
-        {
-          type: 'image',
-          src: 'data:image/svg+xml,' + encodeURIComponent(chartSVG(values, w, h)),
-          width: w,
-          height: h,
-          resizeMode: 'contain'
-        },
-        { type: 'spacer' }
-      ]
-    };
-    if (!noFlex) row.flex = 1;
-    return row;
-  }
 
   let asnName = null;
   let asnRaw = null;
@@ -451,10 +365,42 @@ async function __render(ctx) {
 
   const riskScore = data ? __finiteScore(data.fraudScore) : null;
   const riskTier = __riskTier(riskScore);
-  const riskColor = riskTier === null ? null : __RISK_COLORS[isLight ? 'light' : 'dark'][riskTier];
+  const riskColor = riskTier === null ? null : pick(__RISK_COLORS.dark[riskTier], __RISK_COLORS.light[riskTier]);
 
   const d = new Date();
   const stamp = String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+
+  const gray = C.muted;
+  const resKnown = !!(data && typeof data.isResidential === 'boolean');
+  const bcastKnown = !!(data && typeof data.isBroadcast === 'boolean');
+  const networkText = resKnown ? (data.isResidential === true ? '住宅IP' : '机房IP') : __DASH;
+  const networkColor = resKnown ? (data.isResidential === true ? G : W) : gray;
+  const bcastText = bcastKnown ? (data.isBroadcast === true ? '广播IP' : '原生IP') : __DASH;
+  const bcastColor = bcastKnown ? (data.isBroadcast === true ? W : G) : gray;
+
+  const metaDead = dead || !data;
+  const scoreDead = metaDead || riskScore === null;
+  const netDead = metaDead || !resKnown;
+  const bcastDead = metaDead || !bcastKnown;
+
+  const tScore = scoreDead ? ((dead && addr) || (!dead && isV6) ? 'N/A' : __DASH) : String(riskScore);
+  const tTier = scoreDead ? (dead && addr ? '取数失败' : (!dead && isV6 ? 'IPv4 Only' : __DASH)) : __RISK_LABELS[riskTier];
+  const cScore = scoreDead ? gray : riskColor;
+  const shownIp = addr ? (hideIp ? __maskIp(addr) : __fmtIp(addr)) : null;
+  const tIp = ipWide ? '255.255.255.255' : (shownIp || __DASH);
+  const ipColor = (metaDead && !addr) ? gray : C.text;
+  const ipOp = (metaDead && !addr) ? __MONO.faint : __MONO.hi;
+  const ispFor = (slot, px) => metaDead ? __DASH : (__ispText(data.asn, asnName || data.asOrganization, slot, px) || __DASH);
+  const tBcast = bcastDead ? __DASH : bcastText;
+  const cBcast = bcastDead ? gray : bcastColor;
+  const tLoc = metaDead ? __DASH : (__locTail(data.country, data.region) || 'Unknown');
+  const tNet = netDead ? __DASH : networkText;
+  const cNet = netDead ? gray : networkColor;
+  const tNetPair = tNet + ' · ' + tBcast;
+  const tCityCity = metaDead
+    ? __DASH
+    : ((data.countryCode || data.country || __DASH) + (data.city ? ' · ' + data.city : ''));
+
 
   function header(iconSize, size) {
     return {
@@ -496,47 +442,153 @@ async function __render(ctx) {
     };
   }
 
-  function badge(text, color) {
-    const node = {
-      type: 'stack',
-      direction: 'row',
-      padding: [2, 6, 2, 6],
-      borderRadius: 999,
-      children: [
-        { type: 'text', text: text, font: { size: 'caption2', weight: __WT.bold }, textColor: color }
-      ]
-    };
-    if (/^#[0-9A-Fa-f]{6}$/.test(String(color))) node.backgroundColor = String(color) + '1F';
-    return node;
-  }
-
-  function smPill(text) {
+  function dotItem(text, color, isSmall) {
     return {
       type: 'stack',
       direction: 'row',
-      padding: [2, 4, 2, 4],
-      borderRadius: 999,
-      backgroundColor: G + '1F',
-      children: [{ type: 'text', text: text, font: { size: __SZ.smBadge, weight: __WT.bold }, textColor: G }]
-    };
-  }
-
-  function smBadge(text, color) {
-    const node = {
-      type: 'stack',
-      direction: 'row',
-      padding: [2, 4, 2, 4],
-      borderRadius: 999,
+      gap: 4,
+      alignItems: 'center',
       children: [
-        { type: 'text', text: text, font: { size: __SZ.smBadge, weight: __WT.bold }, textColor: color }
+        {
+          type: 'stack',
+          direction: 'row',
+          width: isSmall ? 4 : 6,
+          height: isSmall ? 4 : 6,
+          borderRadius: 4,
+          backgroundColor: color,
+          children: []
+        },
+        { type: 'text', text: text, font: { size: 10, weight: __WT.semi }, textColor: color, maxLines: 1 }
       ]
     };
-    if (/^#[0-9A-Fa-f]{6}$/.test(String(color))) node.backgroundColor = String(color) + '1F';
-    return node;
   }
 
-  function barRow(node) {
-    return { type: 'stack', direction: 'row', children: [{ type: 'spacer' }, node] };
+  function attrGroup(isSmall) {
+    if (isV6 && !metaDead) {
+      return {
+        type: 'stack',
+        direction: 'row',
+        alignItems: 'center',
+        children: [dotItem('IPv6', G, isSmall)]
+      };
+    }
+    return {
+      type: 'stack',
+      direction: 'row',
+      gap: 8,
+      alignItems: 'center',
+      children: [dotItem(tNet, cNet, isSmall), dotItem(tBcast, cBcast, isSmall)]
+    };
+  }
+
+  function tierDot() {
+    return {
+      type: 'stack',
+      direction: 'row',
+      gap: 4,
+      alignItems: 'center',
+      children: [
+        {
+          type: 'stack',
+          direction: 'row',
+          width: 6,
+          height: 6,
+          borderRadius: 4,
+          backgroundColor: cScore,
+          children: []
+        },
+        { type: 'text', text: tTier, font: { size: 12, weight: __WT.semi }, textColor: cScore, maxLines: 1 }
+      ]
+    };
+  }
+
+  function spectrumBar(barW) {
+    const trackW = barW - 16;
+    const dotD = 10;
+    const gap = 2;
+    const gradSlice = (t0, t1) => {
+      const pts = [t0];
+      const mids = [0.2, 0.4, 0.6, 0.8];
+      for (let i = 0; i < mids.length; i++) {
+        if (mids[i] > t0 + 0.001 && mids[i] < t1 - 0.001) pts.push(mids[i]);
+      }
+      pts.push(t1);
+      const stops = pts.map((p) => Math.round(((p - t0) / (t1 - t0)) * 1000) / 1000);
+      const colors = pts.map((p) => pick(__barColorAt(__RISK_BAR_COLORS.dark, p), __barColorAt(__RISK_BAR_COLORS.light, p)));
+      return { type: 'linear', colors: colors, stops: stops, startPoint: { x: 0, y: 0.5 }, endPoint: { x: 1, y: 0.5 } };
+    };
+    if (scoreDead) {
+      return {
+        type: 'stack',
+        direction: 'row',
+        width: barW,
+        height: __BAR_H,
+        padding: [0, 8, 0, 8],
+        alignItems: 'center',
+        children: [
+          {
+            type: 'stack',
+            direction: 'row',
+            width: trackW,
+            height: 6,
+            borderRadius: 999,
+            backgroundColor: C.track,
+            children: []
+          }
+        ]
+      };
+    }
+    const mx = 5 + (Math.max(0, Math.min(100, riskScore)) / 100) * (trackW - dotD);
+    let leftW = Math.round(mx - dotD / 2 - gap);
+    if (leftW < 2) leftW = 0;
+    if (leftW > trackW - dotD - gap) leftW = trackW - dotD - gap;
+    let rightW = leftW === 0 ? (trackW - dotD - gap) : (trackW - leftW - dotD - gap * 2);
+    if (rightW < 2) {
+      rightW = 0;
+      leftW = trackW - dotD - gap;
+    }
+    const kids = [];
+    if (leftW > 0) {
+      kids.push({
+        type: 'stack',
+        direction: 'row',
+        width: leftW,
+        height: 6,
+        borderRadius: 999,
+        backgroundGradient: gradSlice(0, leftW / trackW),
+        children: []
+      });
+    }
+    kids.push({
+      type: 'stack',
+      direction: 'row',
+      width: dotD,
+      height: dotD,
+      borderRadius: 999,
+      backgroundColor: cScore,
+      children: []
+    });
+    if (rightW > 0) {
+      kids.push({
+        type: 'stack',
+        direction: 'row',
+        width: rightW,
+        height: 6,
+        borderRadius: 999,
+        backgroundGradient: gradSlice((trackW - rightW) / trackW, 1),
+        children: []
+      });
+    }
+    return {
+      type: 'stack',
+      direction: 'row',
+      width: barW,
+      height: __BAR_H,
+      padding: [0, 8, 0, 8],
+      gap: gap,
+      alignItems: 'center',
+      children: kids
+    };
   }
 
   function midRow(node) {
@@ -549,66 +601,25 @@ async function __render(ctx) {
     return Object.assign(node, extra || {});
   }
 
-  const gray = C.muted;
-
-  const resKnown = !!(data && typeof data.isResidential === 'boolean');
-  const bcastKnown = !!(data && typeof data.isBroadcast === 'boolean');
-
-  const networkText = resKnown ? (data.isResidential === true ? '住宅IP' : '机房IP') : __DASH;
-  const networkColor = resKnown ? (data.isResidential === true ? G : W) : gray;
-
-  const bcastText = bcastKnown ? (data.isBroadcast === true ? '广播IP' : '原生IP') : __DASH;
-  const bcastColor = bcastKnown ? (data.isBroadcast === true ? W : G) : gray;
-
-
-  const metaDead = dead || !data;
-  const scoreDead = metaDead || riskScore === null;
-  const netDead = metaDead || !resKnown;
-  const bcastDead = metaDead || !bcastKnown;
-
-  const tScore = scoreDead ? (dead && addr ? 'N/A' : __DASH) : String(riskScore);
-  const cScore = scoreDead ? gray : riskColor;
-  const shownIp = addr ? (hideIp ? __maskIp(addr) : addr) : null;
-  const tIp = ipWide ? '255.255.255.255' : (shownIp || __DASH);
-  const ipColor = (metaDead && !addr) ? gray : C.text;
-  const ipOp = (metaDead && !addr) ? __MONO.faint : __MONO.hi;
-  const tCountry = metaDead ? __DASH : (data.country || 'Unknown');
-  const tCity = metaDead ? __DASH : (data.city || 'Unknown');
-  const ispFor = (slot, px) => metaDead ? __DASH : (__ispText(data.asn, asnName || data.asOrganization, slot, px) || __DASH);
-  const tBcast = bcastDead ? __DASH : bcastText;
-  const cBcast = bcastDead ? gray : bcastColor;
-  const tLoc = metaDead ? __DASH : (__locTail(data.country, __locTail(data.region, data.city)) || 'Unknown');
-  const tNet = netDead ? __DASH : networkText;
-  const cNet = netDead ? gray : networkColor;
-  const tNetPair = tNet + ' · ' + (bcastDead ? __DASH : bcastText);
-  const tCityCity = metaDead
-    ? __DASH
-    : ((data.countryCode || data.country || __DASH) + (data.city ? ' · ' + data.city : ''));
-
-
   function netRow() {
-    const kids = [];
-    if (isV6) {
-      kids.push(badge('IPv6 Network', G));
-    } else {
-      kids.push({
-        type: 'stack',
-        direction: 'row',
-        gap: 4,
-        children: [badge(tNet, cNet), badge(tBcast, cBcast)]
-      });
-    }
-    kids.push({ type: 'spacer' });
-    kids.push({
-      type: 'text',
-      text: ispFor('net'),
-      font: { size: 'caption2', weight: __WT.semi },
-      textColor: metaDead ? gray : C.muted,
-      textAlign: 'right',
-      maxLines: 1,
-      minScale: 0.8
-    });
-    return { type: 'stack', direction: 'row', gap: 8, children: kids };
+    return {
+      type: 'stack',
+      direction: 'row',
+      gap: 8,
+      children: [
+        attrGroup(false),
+        { type: 'spacer' },
+        {
+          type: 'text',
+          text: ispFor('net'),
+          font: { size: 'caption2', weight: __WT.semi },
+          textColor: metaDead ? gray : C.muted,
+          textAlign: 'right',
+          maxLines: 1,
+          minScale: 0.8
+        }
+      ]
+    };
   }
 
   function statusRow() {
@@ -618,12 +629,12 @@ async function __render(ctx) {
       gap: 6,
       children: [
         { type: 'image', src: 'sf-symbol:' + (dead ? 'questionmark.circle.fill' : 'checkmark.circle.fill'), width: 12, height: 12, color: dead ? gray : G },
-        { type: 'text', text: dead ? (addr ? '取数失败' : __DASH) : 'Connection Active', font: { size: 'caption2' }, textColor: dead ? gray : C.secondary }
+        { type: 'text', text: dead ? (addr ? '取数失败' : __DASH) : (isV6 ? 'IPv6 · 无风险评分' : 'Connection Active'), font: { size: 'caption2' }, textColor: dead ? gray : C.secondary }
       ]
     };
   }
 
-  function detailBody(head, ipSize, slots, chartH, chartW) {
+  function detailBody(head, ipSize, barW) {
     return {
       type: 'widget',
       ...bg,
@@ -638,13 +649,64 @@ async function __render(ctx) {
           font: { size: ipSize, weight: __WT.bold },
           textColor: ipColor,
           maxLines: 1,
-          minScale: 0.6
+          minScale: 0.65
         },
         netRow(),
+        {
+          type: 'stack',
+          direction: 'row',
+          children: [
+            { type: 'spacer' },
+            {
+              type: 'stack',
+              direction: 'column',
+              width: barW,
+              gap: 4,
+              children: [
+                {
+                  type: 'stack',
+                  direction: 'row',
+                  width: barW,
+                  alignItems: 'end',
+                  gap: 6,
+                  children: [
+                    {
+                      type: 'stack',
+                      direction: 'row',
+                      padding: [0, 0, 4, 0],
+                      gap: 6,
+                      alignItems: 'center',
+                      children: [
+                        { type: 'text', text: '风险评估', font: { size: 'caption1', weight: __WT.semi }, textColor: C.muted },
+                        tierDot()
+                      ]
+                    },
+                    { type: 'spacer' },
+                    { type: 'text', text: tScore, font: { size: 28, weight: __WT.light }, textColor: cScore, maxLines: 1 }
+                  ]
+                },
+                spectrumBar(barW),
+                {
+                  type: 'stack',
+                  direction: 'row',
+                  width: barW,
+                  padding: [0, 8, 0, 8],
+                  children: [
+                    { type: 'stack', direction: 'row', width: 24, children: [{ type: 'text', text: '0', font: { size: 10, weight: __WT.med }, textColor: C.muted }, { type: 'spacer' }] },
+                    { type: 'spacer' },
+                    { type: 'text', text: '50', font: { size: 10, weight: __WT.med }, textColor: C.muted },
+                    { type: 'spacer' },
+                    { type: 'stack', direction: 'row', width: 24, children: [{ type: 'spacer' }, { type: 'text', text: '100', font: { size: 10, weight: __WT.med }, textColor: C.muted }] }
+                  ]
+                }
+              ]
+            },
+            { type: 'spacer' }
+          ]
+        },
         row('运营商', ispFor('large'), metaDead ? gray : C.text),
         row('位置', tLoc, metaDead ? gray : C.text),
-        row('风险系数', isV6 ? 'IPv4 Only' : tScore, isV6 ? C.muted : cScore),
-        chartRow(slots, chartH, chartW),
+        { type: 'spacer' },
         statusRow()
       ]
     };
@@ -694,153 +756,81 @@ async function __render(ctx) {
   }
 
   if (widgetFamily === 'systemSmall') {
-    const smV6 = String(tIp).indexOf(':') >= 0;
-    const smH = smV6 ? __CHART_H_SM_V6 : __CHART_H_SM;
-    const kids = [
-      header(14, 12),
-      { type: 'spacer' },
-      chartRow(6, smH, __CHART_W_SM, true),
-      { type: 'spacer' }
-    ];
-    if (smV6) {
-      const smRowF = (node) => ({ type: 'stack', direction: 'row', children: [node, { type: 'spacer' }] });
-      const smGroups = String(tIp).split(':').filter(function (g) { return g !== ''; });
-      const smIpCut = smGroups.length > 4
-        ? smGroups.slice(0, 2).join(':') + ' \u00b7 \u00b7 \u00b7 ' + smGroups.slice(-2).join(':')
-        : String(tIp);
-      const smIp = (String(tIp).length > 26 || __txtW(tIp, 12) > 132) ? smIpCut : String(tIp);
-      kids.push(smRowF({ type: 'text', text: smIp, font: { size: 12, weight: __WT.bold }, textColor: ipColor, maxLines: 1 }));
-      kids.push(smRowF({ type: 'text', text: tCountry, font: { size: 10, weight: __WT.med }, textColor: metaDead ? gray : C.text, maxLines: 1, minScale: 0.75 }));
-      const smPillW = __txtW('IPv6 Network', __SZ.smBadge) + 8;
-      const smCityMax = 140 - smPillW - 6;
-      const smCityFit = smCityMax / 0.75;
-      let smCity = String(tCity);
-      if (__txtW(smCity, 10) > smCityFit) {
-        while (smCity.length > 1 && __txtW(smCity + '...', 10) > smCityFit) smCity = smCity.slice(0, -1);
-        smCity = smCity + '...';
-      }
-      kids.push({
-        type: 'stack',
-        direction: 'row',
-        gap: 6,
-        children: [
-          { type: 'text', text: smCity, font: { size: 10, weight: __WT.med }, textColor: metaDead ? gray : C.text, maxLines: 1, minScale: 0.75 },
-          { type: 'spacer' },
-          { type: 'stack', direction: 'row', gap: 4, children: [smPill('IPv6')] }
-        ]
-      });
-    } else {
-      const smLeft = Math.max(84, Math.min(100, Math.round(140 - 8 - __txtW(tScore, 32))));
-      const smRow = (node) => ({ type: 'stack', direction: 'row', width: smLeft, children: [node, { type: 'spacer' }] });
-      kids.push({
-        type: 'stack',
-        direction: 'row',
-        alignItems: 'end',
-        gap: 8,
-        children: [
-          {
-            type: 'stack',
-            direction: 'column',
-            width: smLeft,
-            gap: 0,
-            children: [
-              smRow({ type: 'text', text: tIp, font: { size: 12, weight: __WT.bold }, textColor: ipColor, maxLines: 1, minScale: 0.6 }),
-              smRow({ type: 'text', text: tCountry, font: { size: 10, weight: __WT.med }, textColor: metaDead ? gray : C.text, maxLines: 1, minScale: 0.75 }),
-              smRow({
-                type: 'stack',
-                direction: 'row',
-                padding: [2, 0, 0, 0],
-                children: [{
-                  type: 'stack',
-                  direction: 'row',
-                  gap: 4,
-                  children: [smBadge(tNet, cNet), smBadge(tBcast, cBcast)]
-                }]
-              })
-            ]
-          },
-          { type: 'spacer' },
-          { type: 'text', text: tScore, font: { size: 32, weight: __WT.light }, textColor: cScore, maxLines: 1, minScale: 0.7 }
-        ]
-      });
-    }
-    return { type: 'widget', ...bg, padding: 12, gap: 2, children: kids };
-  }
-
-  if (widgetFamily === 'systemMedium') {
-    const midV6 = String(tIp).indexOf(':') >= 0;
-    const midH = midV6 ? __CHART_H_MID_V6 : __CHART_H_MID;
-    const midHeader = header(16, 14);
-    const midLoc = {
-      type: 'text',
-      text: tLoc,
-      font: { size: 10, weight: __WT.med },
-      textColor: metaDead ? gray : C.text,
-      maxLines: 1,
-      minScale: 0.8
-    };
-
-    if (midV6) {
-      const midPill = (t) => ({
-        type: 'stack',
-        direction: 'row',
-        padding: [2, 8, 2, 8],
-        borderRadius: 999,
-        backgroundColor: G + '1F',
-        children: [{ type: 'text', text: t, font: { size: 10, weight: __WT.bold }, textColor: G }]
-      });
-      const midNet = midPill('IPv6 Network');
-      return {
-        type: 'widget',
-        ...bg,
-        padding: [12, 12, 12, 12],
-        gap: 2,
-        children: [
-          midHeader,
-          { type: 'spacer' },
-          chartRow(12, midH, __CHART_W_MID, true),
-          { type: 'spacer' },
-          {
-            type: 'stack',
-            direction: 'row',
-            children: [{
-              type: 'text',
-              text: tIp,
-              font: { size: 16, weight: __WT.bold },
-              textColor: ipColor,
-              maxLines: 1,
-              minScale: 0.9
-            }]
-          },
-          { type: 'stack', direction: 'row', children: [midLoc, { type: 'spacer' }, midNet] }
-        ]
-      };
-    }
-
     return {
       type: 'widget',
       ...bg,
-      padding: [12, 12, 12, 12],
+      padding: 12,
       gap: 2,
       children: [
-        midHeader,
+        header(14, 12),
+        {
+          type: 'stack',
+          direction: 'row',
+          alignItems: 'end',
+          gap: 6,
+          children: [
+            { type: 'text', text: tScore, font: { size: 42, weight: __WT.light }, textColor: cScore, maxLines: 1, minScale: 0.7 },
+            {
+              type: 'stack',
+              direction: 'row',
+              padding: [0, 0, 8, 0],
+              children: [{ type: 'text', text: tTier, font: { size: 12, weight: __WT.semi }, textColor: cScore, maxLines: 1 }]
+            },
+            { type: 'spacer' }
+          ]
+        },
         { type: 'spacer' },
-        chartRow(12, midH, __CHART_W_MID, true),
+        { type: 'text', text: tIp, font: { size: 12, weight: __WT.bold }, textColor: ipColor, maxLines: 1, minScale: 0.65 },
+        { type: 'text', text: tCityCity, font: { size: 10, weight: __WT.med }, textColor: metaDead ? gray : C.secondary, maxLines: 1, minScale: 0.75 },
+        { type: 'stack', direction: 'row', children: [attrGroup(true), { type: 'spacer' }] }
+      ]
+    };
+  }
+
+  if (widgetFamily === 'systemMedium') {
+    return {
+      type: 'widget',
+      ...bg,
+      padding: 12,
+      gap: 2,
+      children: [
+        header(16, 16),
         { type: 'spacer' },
         {
           type: 'stack',
           direction: 'row',
+          alignItems: 'end',
+          gap: 8,
           children: [
-            {
-              type: 'text',
-              text: tIp,
-              font: { size: 24, weight: __WT.bold },
-              textColor: ipColor,
-              maxLines: 1,
-              minScale: 0.7
-            },
+            { type: 'text', text: tIp, font: { size: 24, weight: __WT.bold }, textColor: ipColor, maxLines: 1, minScale: 0.7 },
             { type: 'spacer' },
-            { type: 'text', text: tScore, font: { size: 20, weight: __WT.bold }, textColor: cScore }
+            {
+              type: 'stack',
+              direction: 'row',
+              padding: [0, 0, 4, 0],
+              children: [{ type: 'text', text: tTier, font: { size: 12, weight: __WT.semi }, textColor: cScore, maxLines: 1 }]
+            },
+            { type: 'text', text: tScore, font: { size: 28, weight: __WT.light }, textColor: cScore, maxLines: 1, minScale: 0.7 }
+          ]
+        },
+        {
+          type: 'stack',
+          direction: 'row',
+          children: [
+            { type: 'spacer' },
+            spectrumBar(__BAR_W),
+            { type: 'spacer' }
+          ]
+        },
+        { type: 'spacer' },
+        {
+          type: 'stack',
+          direction: 'row',
+          gap: 8,
+          children: [
+            { type: 'text', text: tLoc, font: { size: 12, weight: __WT.med }, textColor: metaDead ? gray : C.text, maxLines: 1, minScale: 0.8 },
+            { type: 'spacer' },
+            { type: 'text', text: ispFor('net'), font: { size: 10, weight: __WT.semi }, textColor: C.muted, maxLines: 1 }
           ]
         },
         {
@@ -848,14 +838,9 @@ async function __render(ctx) {
           direction: 'row',
           gap: 8,
           children: [
-            midLoc,
+            { type: 'text', text: ispFor('mid', 10), font: { size: 10, weight: __WT.med }, textColor: C.muted, maxLines: 1, minScale: 0.8 },
             { type: 'spacer' },
-            {
-              type: 'stack',
-              direction: 'row',
-              gap: 4,
-              children: [miniBadge(tNet, cNet), miniBadge(tBcast, cBcast)]
-            }
+            attrGroup(false)
           ]
         }
       ]
@@ -863,10 +848,10 @@ async function __render(ctx) {
   }
 
   if (widgetFamily === 'systemExtraLarge') {
-    return detailBody(header(20), 36, 24, __CHART_H_XL, __CHART_W_XL);
+    return detailBody(header(20), 36, __BAR_W_XL);
   }
 
-  return detailBody(header(18, 16), 32, 12, __CHART_H_LARGE, __CHART_W_LARGE);
+  return detailBody(header(18, 16), 32, __BAR_W);
 }
 
 

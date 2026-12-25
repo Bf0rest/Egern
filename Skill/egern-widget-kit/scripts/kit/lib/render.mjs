@@ -45,7 +45,7 @@ function gradientCss(g) {
 
 function bgCss(node) {
   if (node.backgroundImage) {
-    return `background-image:url("${escAttr(node.backgroundImage)}");background-size:cover;background-position:center`;
+    return `background-image:url(&quot;${escAttr(node.backgroundImage)}&quot;);background-size:cover;background-position:center`;
   }
   const g = gradientCss(node.backgroundGradient);
   if (g) return `background:${g}`;
