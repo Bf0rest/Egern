@@ -64,6 +64,10 @@ Egern 小组件本质上是 iOS WidgetKit 扩展里运行的受限 JavaScript �
 - **脚本无法感知当前深浅模式**：
   - `ctx` 中**没有** `appearance` 或 `colorScheme` 字段。
   - 内联 SVG 里的颜色必须写死在字符串中，无法使用 `{ light, dark }` 对象。如果组件包含自绘 SVG 图表且需要兼顾深浅配色，应提供显式的 `THEME` 环境变量由用户选择，避免背景跟系统变而图表颜色不跟。
+- **透明模式（适配主屏透明风格）与主题卡片底色复用**：
+  - **实现方式**：`widget` 根节点**省略** `backgroundColor`、`backgroundGradient` 与 `backgroundImage`（即不设置任何根节点背景字段），将容器底色交给宿主与系统接管。
+  - **双端行为**：在 iOS 主屏透明风格（Clear / Liquid Glass）下，系统呈现透明玻璃底并将组件文字与图形统一压成单色白；但在 **Egern App 内画廊**（非主屏透明渲染环境）下，Egern 会直接将当前主题的 **卡片底色（`secondaryGroupedBackground`）** 应用于该 Widget 的背景/底色，且**不做**单色压白。
+  - **配色建议**：适配透明模式时，前景色（文字、图标、纯 DSL 图形/渐变等）应使用 `{ light, dark }` 自适应色，以同时保证在 Egern 主题深/浅卡片底色下的可读性，且不影响主屏透明风格的系统单色渲染。
 - **锁屏三档（`accessoryCircular` / `accessoryRectangular` / `accessoryInline`）无色彩语义**：
   - iOS 会将锁屏小组件统一压成**单色 + 半透明**，脚本设置的 `textColor` 与 `backgroundColor` 会全部失色，色块背景/药丸/边框都会变成一片半透明白。
   - 锁屏档一律采用纯文字或简洁矢量图标，通过**字号、字重与 `opacity`（`1` / `0.72` / `0.5` / `0.34`）**表达信息层级。

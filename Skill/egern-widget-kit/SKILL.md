@@ -58,9 +58,10 @@ Egern 小组件运行在 iOS WidgetKit 受限沙盒内，动手写代码前先�
    - `text` 在真机不支持 `width` / `height` 撑列宽，多列右对齐请用外层 `stack` 容器。
    - 固定高度 `image` 所在行不要写 `flex: 1`（剩余空间不足时图片会溢出叠压文字）。
    - `borderWidth` / `borderColor` / `borderRadius` 仅对 `stack` / `image` 生效，写在 `widget` 根上静默无效。
-3. **SVG 与深浅色**：
+3. **SVG、深浅色与透明模式**：
    - Egern SVG 光栅器**不支持 `<pattern>` 与 `<mask>`**（渲染为空白）；内联 SVG 必须编码（`encodeURIComponent` 或 `base64`，禁止裸 `#`），上限 512 KB。
    - 自适应色 `{ light, dark }` 跟随 Egern 主题设置；但内联 SVG 颜色写死在字符串中，`ctx` 无 `appearance`/`colorScheme`，含图表且需深浅同步的组件应提供手动主题参数。
+   - **透明模式适配**：`widget` 根节点省略 `backgroundColor` / `backgroundGradient` / `backgroundImage` 即可适配透明模式；主屏透明风格下由 iOS 压成单色白，而在 Egern App 画廊内会应用当前主题的**卡片底色（`secondaryGroupedBackground`）**且不做单色压白 ⇒ 透明模式前景应使用 `{ light, dark }` 自适应色。
 4. **锁屏三档（`accessory*`）铁律**：
    - 系统强制单色化 + 半透明，**严禁底色、药丸与边框**；一律纯文字/简洁图形，用字号与 `opacity`（`1` / `0.72` / `0.5` / `0.34`）拉层次。
 5. **存储与模块表单**：
