@@ -111,11 +111,11 @@ scriptings:
 - http_request:
     name: youtube.enhance.ad-break
     match: ^https:\/\/youtubei\.googleapis\.com\/youtubei\/v1\/player\/ad_break(?:\?.*)?$
-    script_url: https://raw.githubusercontent.com/Bf0rest/Egern/Module/Module/YouTube/scripts/request.js
+    script_url: https://raw.githubusercontent.com/Bf0rest/Egern/main/Module/YouTube/scripts/request.js
 - http_response:
     name: youtube.enhance.response
     match: ^https:\/\/youtubei\.googleapis\.com\/youtubei\/v1\/(?:navigation\/resolve_url|browse|next|player|search|reel\/reel_watch_sequence|guide|account\/get_setting|get_watch)(?:\?.*)?$
-    script_url: https://raw.githubusercontent.com/Bf0rest/Egern/Module/Module/YouTube/scripts/response.js
+    script_url: https://raw.githubusercontent.com/Bf0rest/Egern/main/Module/YouTube/scripts/response.js
     env:
       _compat.$argument: blockUpload={{{block_upload}}}&blockShorts={{{block_shorts}}}&blockGames={{{block_games}}}&blockVerticalLive={{{block_vertical_live}}}&jumpAhead={{{jump_ahead}}}&autoHd={{{auto_hd}}}&blockStore={{{block_store}}}&blockAi={{{block_ai}}}&onTheGo={{{on_the_go}}}
     max_size: 8388608
@@ -124,14 +124,14 @@ scriptings:
 - http_response:
     name: youtube.enhance.key
     match: ^https:\/\/youtubei\.googleapis\.com\/youtubei\/v1\/(?:config|log_event)(?:\?.*)?$
-    script_url: https://raw.githubusercontent.com/Bf0rest/Egern/Module/Module/YouTube/scripts/key.js
+    script_url: https://raw.githubusercontent.com/Bf0rest/Egern/main/Module/YouTube/scripts/key.js
     max_size: 4194304
     body_required: true
     binary_body: true
 - http_response:
     name: youtube.enhance.ump
     match: ^https?:\/\/[\w-]+\.googlevideo\.com\/initplayback(?!(?!.*[?&](?:rn|ack)=)(?=.*[?&]owc=(?:1|yes)(?:&|$))(?=.*[?&]pai=0(?:&|$)).*[?&]pvi=0(?:&|$))(?:\?.*)?$
-    script_url: https://raw.githubusercontent.com/Bf0rest/Egern/Module/Module/YouTube/scripts/ump.js
+    script_url: https://raw.githubusercontent.com/Bf0rest/Egern/main/Module/YouTube/scripts/ump.js
     env:
       _compat.$argument: blockGames={{{block_games}}}&blockVerticalLive={{{block_vertical_live}}}&jumpAhead={{{jump_ahead}}}&autoHd={{{auto_hd}}}&blockStore={{{block_store}}}&blockAi={{{block_ai}}}&onTheGo={{{on_the_go}}}
     max_size: 8388608
@@ -140,7 +140,7 @@ scriptings:
 - http_request:
     name: youtube.enhance.init
     match: ^https?:\/\/[\w-]+\.googlevideo\.com\/initplayback(?!(?!.*[?&](?:rn|ack)=)(?=.*[?&]owc=(?:1|yes)(?:&|$))(?=.*[?&]pai=0(?:&|$)).*[?&]pvi=0(?:&|$))(?:\?.*)?$
-    script_url: https://raw.githubusercontent.com/Bf0rest/Egern/Module/Module/YouTube/scripts/request.js
+    script_url: https://raw.githubusercontent.com/Bf0rest/Egern/main/Module/YouTube/scripts/request.js
     env:
       _compat.$argument: autoHd={{{auto_hd}}}
     max_size: 1048576
@@ -149,7 +149,7 @@ scriptings:
 - http_request:
     name: youtube.enhance.auto-hd
     match: ^https?:\/\/[\w-]+\.googlevideo\.com\/videoplayback(?:\?.*)?$
-    script_url: https://raw.githubusercontent.com/Bf0rest/Egern/Module/Module/YouTube/scripts/request.js
+    script_url: https://raw.githubusercontent.com/Bf0rest/Egern/main/Module/YouTube/scripts/request.js
     env:
       _compat.$argument: autoHd={{{auto_hd}}}
     max_size: 1048576
@@ -158,7 +158,7 @@ scriptings:
 - http_request:
     name: youtube.enhance.log-event
     match: ^https:\/\/youtubei\.googleapis\.com\/youtubei\/v1\/log_event(?:\?.*)?$
-    script_url: https://raw.githubusercontent.com/Bf0rest/Egern/Module/Module/YouTube/scripts/request.js
+    script_url: https://raw.githubusercontent.com/Bf0rest/Egern/main/Module/YouTube/scripts/request.js
 mitm:
   hostnames:
     includes:
